@@ -374,10 +374,21 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    // A password-recovery link lands with `type=recovery` in the URL hash.
+    // That session is only for changing the password — it must NOT log the
+    // user into the app until they have actually set a new one.
+    const isRecoveryUrl = () =>
+      typeof window !== 'undefined' &&
+      (window.location.hash.includes('type=recovery') ||
+        window.location.search.includes('type=recovery'));
+
     // 1. Initial Session Check
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
+      if (session && !isRecoveryUrl()) {
         fetchUserData(session.user.id);
+      } else if (session && isRecoveryUrl()) {
+        setRecoveryMode(true);
+        setCurrentView('auth');
       }
     });
 
@@ -386,6 +397,9 @@ const App: React.FC = () => {
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true);
         setCurrentView('auth');
+        // Do NOT fetch user data / log in here. The recovery session is
+        // only valid for updating the password (see Auth.tsx).
+        return;
       }
 
       if (session) {
@@ -1398,8 +1412,12 @@ const App: React.FC = () => {
           initialMode={authInitialMode} 
           isRecovering={recoveryMode}
           onPasswordUpdated={() => {
+            // Password was changed, then the recovery session was signed
+            // out in Auth.tsx. Send the user to log in with the new
+            // password (which also lets their password manager save it).
             setRecoveryMode(false);
-            setCurrentView('landing');
+            setAuthInitialMode('login');
+            setCurrentView('auth');
           }}
           onBack={() => setCurrentView('landing')} 
         />
