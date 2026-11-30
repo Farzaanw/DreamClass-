@@ -218,7 +218,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
     const existingDrawingStoragePath = design.conceptBoards?.[concept.id]?.drawingStoragePath;
     const existingDrawingSignedUrl = design.conceptBoards?.[concept.id]?.drawingSignedUrl;
     const drawingData = includeDrawing && canvasRef.current
-      ? canvasRef.current.toDataURL('image/jpeg', 0.45)
+      ? canvasRef.current.toDataURL('image/png')
       : existingDrawing;
 
     return {
@@ -1804,13 +1804,14 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
             tempCanvas.height = canvasRef.current!.height;
             const tCtx = tempCanvas.getContext('2d');
             if (tCtx) {
-              // Bake the current paper colour in, not white, so a
-              // restored board keeps the colour the teacher picked.
-              tCtx.fillStyle = boardBgColor;
-              tCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+              // No solid fill: the snapshot stays transparent (PNG),
+              // so a restored drawing never hides the paper colour
+              // underneath it. The old JPEG path filled the temp
+              // canvas solid and painted an opaque rectangle over
+              // the whole sheet on restore.
               tCtx.drawImage(canvasRef.current!, 0, 0);
-              drawingSnapshot = tempCanvas.toDataURL('image/jpeg', 0.35);
-              tempCanvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.35);
+              drawingSnapshot = tempCanvas.toDataURL('image/png');
+              tempCanvas.toBlob((blob) => resolve(blob), 'image/png');
             } else {
               resolve(null);
             }
@@ -1870,7 +1871,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
         if (drawingBlob && drawingBlob.size <= 2 * 1024 * 1024) {
           try {
             drawingStoragePath = buildWhiteboardSnapshotPath(user.id, subjectId, boardId);
-            await uploadFileToStorage(STORAGE_BUCKETS.whiteboards, drawingStoragePath, drawingBlob, 'image/jpeg');
+            await uploadFileToStorage(STORAGE_BUCKETS.whiteboards, drawingStoragePath, drawingBlob, 'image/png');
             drawingSignedUrl = await createSignedUrl(STORAGE_BUCKETS.whiteboards, drawingStoragePath);
             newBoard.drawingStoragePath = drawingStoragePath;
             newBoard.drawingSignedUrl = drawingSignedUrl;
@@ -3220,7 +3221,6 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
             }}
             style={{
               touchAction: 'none',
-              backgroundColor: boardBgColor,
             }}
           >
             <div ref={boardPlaneRef} className="wb-board-plane absolute top-0 left-0 origin-top-left border-2 border-slate-400 shadow-lg rounded-sm overflow-visible" style={{

@@ -19,7 +19,7 @@ export const buildMaterialPath = (userId: string, materialId: string, fileName: 
 };
 
 export const buildWhiteboardSnapshotPath = (userId: string, subjectId: string, boardId: string) =>
-  `${userId}/${subjectId}/${boardId}/snapshot.jpg`;
+  `${userId}/${subjectId}/${boardId}/snapshot.png`;
 
 export async function uploadFileToStorage(
   bucket: string,
