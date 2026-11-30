@@ -1304,7 +1304,16 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   return (
     <div className="dashboard-page p-8 max-w-6xl mx-auto font-['Fredoka']">
-      <header className="flex flex-col md:flex-row justify-between items-center mb-12 gap-6">
+      {/* Classroom / Teacher toggle — its own full-width row at the top,
+          clear of the logo, greeting and logout. */}
+      <div className="flex justify-center mb-8">
+        <div className="bg-gray-100 p-1.5 rounded-full flex relative shadow-inner border border-gray-200 w-full max-w-2xl h-20 animate-blue-glow">
+          <div className={`absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-full transition-all duration-300 shadow-sm ${appMode === 'classroom' ? 'left-1 bg-blue-500' : 'left-[calc(50%+2px)] bg-purple-500'}`} />
+          <button onClick={() => onModeChange('classroom')} className={`flex-1 flex items-center justify-center gap-2 z-10 transition-colors duration-300 font-bold text-xl ${appMode === 'classroom' ? 'text-white' : 'text-gray-500'}`}><span className="text-3xl">👨‍🏫</span>Classroom</button>
+          <button onClick={() => onModeChange('teacher')} className={`flex-1 flex items-center justify-center gap-2 z-10 transition-colors duration-300 font-bold text-xl ${appMode === 'teacher' ? 'text-white' : 'text-gray-500'}`}><span className="text-3xl">🛠️</span>Teacher</button>
+        </div>
+      </div>
+      <header className="flex flex-col md:flex-row justify-between items-center mb-8 gap-6">
         <div className="flex items-center gap-8">
           <button onClick={onBackToMode} title="Return to Mode Select" className="group flex items-center gap-3 hover:scale-105 transition-transform">
             <div className="w-14 h-14 bg-yellow-400 rounded-3xl flex items-center justify-center shadow-xl border-b-4 border-yellow-600 group-hover:rotate-12 transition-transform"><span className="text-3xl">🎒</span></div>
@@ -1313,8 +1322,17 @@ const Dashboard: React.FC<DashboardProps> = ({
           <div className="h-12 w-px bg-gray-200 hidden md:block"></div>
           <div className="hidden sm:block"><h1 className="text-2xl font-bold text-gray-800">Hi, {user.username}! 🍎</h1><p className="text-gray-500 text-sm">Welcome to your Teachly dashboard.</p></div>
           
+        </div>
+        <div className="flex gap-4">
+          <button onClick={onLogout} className="bg-gray-100 hover:bg-gray-200 text-gray-600 px-4 py-2 rounded-full font-medium transition-colors border-b-4 border-gray-300">Logout</button>
+        </div>
+      </header>
+      
+      {/* Cursor Style — out of the crowded header, in its own row above
+          the classroom content, where it belongs with the lesson tools. */}
+      <div className="flex items-center gap-4 mb-8">
           {appMode === 'classroom' && (
-            <div className="cursor-menu-container relative ml-4">
+            <div className="cursor-menu-container relative z-30">
               <button 
                 onClick={() => setShowCursorMenu(!showCursorMenu)}
                 className={`flex items-center gap-3 bg-white px-5 sm:px-6 py-3 rounded-3xl border-2 shadow-sm transition-all min-h-[56px] ${showCursorMenu ? 'border-blue-300' : 'border-slate-100 hover:border-blue-200'}`}
@@ -1455,16 +1473,7 @@ const Dashboard: React.FC<DashboardProps> = ({
               </AnimatePresence>
             </div>
           )}
-        </div>
-        <div className="bg-gray-100 p-1.5 rounded-full flex relative shadow-inner border border-gray-200 w-80 h-16 animate-blue-glow">
-          <div className={`absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-full transition-all duration-300 shadow-sm ${appMode === 'classroom' ? 'left-1 bg-blue-500' : 'left-[calc(50%+2px)] bg-purple-500'}`} />
-          <button onClick={() => onModeChange('classroom')} className={`flex-1 flex items-center justify-center gap-2 z-10 transition-colors duration-300 font-bold text-lg ${appMode === 'classroom' ? 'text-white' : 'text-gray-500'}`}><span className="text-2xl">👨‍🏫</span>Classroom</button>
-          <button onClick={() => onModeChange('teacher')} className={`flex-1 flex items-center justify-center gap-2 z-10 transition-colors duration-300 font-bold text-lg ${appMode === 'teacher' ? 'text-white' : 'text-gray-500'}`}><span className="text-2xl">🛠️</span>Teacher</button>
-        </div>
-        <div className="flex gap-4">
-          <button onClick={onLogout} className="bg-gray-100 hover:bg-gray-200 text-gray-600 px-4 py-2 rounded-full font-medium transition-colors border-b-4 border-gray-300">Logout</button>
-        </div>
-      </header>
+      </div>
       
       <AnimatePresence>
         {showCalendar && (
