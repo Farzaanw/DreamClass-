@@ -92,6 +92,12 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
   const [isAddingHoliday, setIsAddingHoliday] = useState<{ date: string } | null>(null);
   const [isAddingConference, setIsAddingConference] = useState<{ date: string } | null>(null);
   const [isEditingSticky, setIsEditingSticky] = useState<{ date: string, event: CalendarEvent } | null>(null);
+  // Generic edit — every tool item is editable by the teacher, not just
+  // sticky notes. Birthday/conference edit the student name, weather and
+  // holiday pick a new icon/label, everything else edits its name.
+  const [editingEvent, setEditingEvent] = useState<{ date: string, event: CalendarEvent } | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPick, setEditPick] = useState<{ icon: string; text: string } | null>(null);
   const [dragOverDate, setDragOverDate] = useState<string | null>(null);
   const [dragging, setDragging] = useState<null | { type: string; icon: string | React.ReactNode; label: string; color?: string; offsetX: number; offsetY: number; x: number; y: number }>(null);
   // Click-to-place: tap a tool once to "arm" it, then tap a date to place it.
@@ -120,6 +126,31 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  const todayStr = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+
+  // Open today's agenda automatically when the calendar opens, so the
+  // teacher lands on what matters today instead of an empty grid.
+  useEffect(() => {
+    const today = todayStr();
+    setSelectedDayEvents({ date: today, events: (calendarData?.events || {})[today] || [] });
+    // Only on open — closing/reopening the calendar re-runs this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep the open agenda in sync when events are added/edited/removed.
+  useEffect(() => {
+    if (selectedDayEvents) {
+      setSelectedDayEvents({
+        date: selectedDayEvents.date,
+        events: (calendarData?.events || {})[selectedDayEvents.date] || [],
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendarData]);
 
   const events = calendarData?.events || {};
 
@@ -169,6 +200,36 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
       [dateStr]: dayEvents.map(e => e.id === eventId ? { ...e, ...updates } : e)
     };
     onUpdateCalendarData({ events: updatedEvents });
+  };
+
+  const openEditEvent = (dateStr: string, event: CalendarEvent) => {
+    // Sticky notes keep their existing colour-picker editor.
+    if (event.type === 'sticky') {
+      setStickyText(event.text || '');
+      setStickyColor(event.color || STICKY_COLORS[0]);
+      setIsEditingSticky({ date: dateStr, event });
+      return;
+    }
+    setEditName(event.studentName || event.text || '');
+    setEditPick(
+      event.type === 'weather' || event.type === 'holiday'
+        ? { icon: event.icon || '', text: event.text || '' }
+        : null
+    );
+    setEditingEvent({ date: dateStr, event });
+  };
+
+  const saveEditEvent = () => {
+    if (!editingEvent) return;
+    const { date, event } = editingEvent;
+    if ((event.type === 'weather' || event.type === 'holiday') && editPick) {
+      handleUpdateEvent(date, event.id, { icon: editPick.icon, text: editPick.text });
+    } else if (event.type === 'birthday' || event.type === 'conference') {
+      if (editName.trim()) handleUpdateEvent(date, event.id, { studentName: editName.trim() });
+    } else if (editName.trim()) {
+      handleUpdateEvent(date, event.id, { text: editName.trim() });
+    }
+    setEditingEvent(null);
   };
 
   const handleDrop = (dateStr: string, type: CalendarEvent['type'], extra?: any) => {
@@ -487,100 +548,238 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
         </div>
 
 
-        {/* Day Details Modal */}
+        {/* Day Details Modal — today's agenda opens automatically.
+            Friendly, big and simple: a warm header, one big card per
+            event with a clear tap-to-play hint, always-visible Edit /
+            Delete buttons (hover-only buttons are invisible on touch),
+            and quick-add chips so the teacher can add to this day
+            without going back to the sidebar. */}
         <AnimatePresence>
           {selectedDayEvents && (
             <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 bg-black/20 backdrop-blur-sm" onClick={() => setSelectedDayEvents(null)}>
-              <motion.div 
+              <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 20 }}
-                className="bg-white w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border-8 border-blue-50"
+                className="bg-white w-full max-w-lg rounded-[2.5rem] shadow-2xl p-6 sm:p-8 border-8 border-blue-50 max-h-[90vh] overflow-y-auto custom-scrollbar"
                 onClick={e => e.stopPropagation()}
               >
-                <div className="flex justify-between items-center mb-6">
-                  <h3 className="text-2xl font-black text-slate-800">
-                    {new Date(selectedDayEvents.date + 'T00:00:00').toLocaleDateString('default', { month: 'long', day: 'numeric', year: 'numeric' })}
-                  </h3>
-                  <button onClick={() => setSelectedDayEvents(null)} className="text-slate-300 hover:text-rose-500 transition-colors"><X size={24} /></button>
+                <div className="flex justify-between items-start gap-4 mb-2">
+                  <div>
+                    <div className="text-4xl mb-1">📅</div>
+                    <h3 className="text-2xl sm:text-3xl font-black text-slate-800 leading-tight">
+                      {new Date(selectedDayEvents.date + 'T00:00:00').toLocaleDateString('default', { weekday: 'long', month: 'long', day: 'numeric' })}
+                    </h3>
+                    <p className="text-lg font-bold text-slate-500 mt-1">
+                      {selectedDayEvents.date === todayStr()
+                        ? (selectedDayEvents.events.length === 0
+                            ? "Today is a fresh page! Add something fun below. ✨"
+                            : selectedDayEvents.events.length === 1
+                              ? "1 fun thing today! 🎉"
+                              : `${selectedDayEvents.events.length} fun things today! 🎉`)
+                        : selectedDayEvents.events.length === 0
+                          ? "Nothing planned yet — add something fun below! ✨"
+                          : selectedDayEvents.events.length === 1
+                            ? "1 fun thing planned! 🎉"
+                            : `${selectedDayEvents.events.length} fun things planned! 🎉`}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setSelectedDayEvents(null)}
+                    aria-label="Close agenda"
+                    className="shrink-0 w-11 h-11 min-w-[44px] min-h-[44px] bg-slate-100 hover:bg-rose-100 rounded-2xl flex items-center justify-center text-slate-500 hover:text-rose-500 transition-colors"
+                  >
+                    <X size={24} />
+                  </button>
                 </div>
+                {selectedDayEvents.date !== todayStr() && (
+                  <button
+                    onClick={() => {
+                      const today = todayStr();
+                      setCurrentDate(new Date(today + 'T00:00:00'));
+                      setSelectedDayEvents({ date: today, events: events[today] || [] });
+                    }}
+                    className="mb-4 px-4 py-2 bg-blue-50 hover:bg-blue-100 rounded-full text-base font-black text-blue-600 min-h-[44px]"
+                  >
+                    ← Back to today
+                  </button>
+                )}
 
-                <div className="space-y-4 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
+                <div className="space-y-4">
                   {selectedDayEvents.events.length === 0 ? (
-                    <div className="text-center py-10 text-slate-400 font-bold italic text-xl">No events scheduled for this day.</div>
+                    <div className="text-center py-8 px-4 bg-blue-50/60 rounded-3xl border-2 border-dashed border-blue-200">
+                      <div className="text-6xl mb-3">🌈</div>
+                      <div className="text-xl font-black text-slate-700">Nothing planned yet!</div>
+                      <div className="text-lg font-bold text-slate-500 mt-1">Tap a button below to add something fun.</div>
+                    </div>
                   ) : (
                     selectedDayEvents.events.map(event => (
-                      <div key={event.id} className={`p-5 rounded-2xl border-2 flex items-center gap-4 group cursor-pointer transition-all hover:scale-[1.02] ${event.type === 'birthday' ? 'bg-pink-50 border-pink-100' : event.type === 'sticky' ? (event.color || STICKY_COLORS[0]) : 'bg-blue-50 border-blue-100'}`}>
-                        <div className="flex-1" onClick={() => {
-                          if (event.type === 'birthday') triggerConfetti(event.studentName || '');
-                          if (event.type === 'weather') triggerWeatherEffect(event.text || '');
-                          if (event.type === 'sticky') setExpandedSticky(event);
-                        }}>
-                          {event.type === 'birthday' && <div className="font-black text-black text-xl">{event.studentName} 🎉</div>}
+                      <div key={event.id} className={`p-4 sm:p-5 rounded-3xl border-2 flex items-center gap-4 transition-all hover:scale-[1.01] ${event.type === 'birthday' ? 'bg-pink-50 border-pink-200' : event.type === 'sticky' ? (event.color || STICKY_COLORS[0]) : 'bg-blue-50 border-blue-100'}`}>
+                        <button
+                          aria-label="Play this event"
+                          onClick={() => {
+                            if (event.type === 'birthday') triggerConfetti(event.studentName || '');
+                            if (event.type === 'weather') triggerWeatherEffect(event.text || '');
+                            if (event.type === 'sticky') setExpandedSticky(event);
+                          }}
+                          className="shrink-0 w-14 h-14 sm:w-16 sm:h-16 bg-white rounded-full flex items-center justify-center text-3xl sm:text-4xl shadow-md border-2 border-white active:scale-90 transition-transform"
+                        >
+                          {event.type === 'birthday' ? '🎂' : event.type === 'conference' ? '🏫' : event.type === 'sticky' ? '📝' : (event.icon || '⭐')}
+                        </button>
+                        <div className="flex-1 min-w-0">
+                          {event.type === 'birthday' && (
+                            <>
+                              <div className="font-black text-slate-900 text-xl sm:text-2xl truncate">{event.studentName} 🎉</div>
+                              <div className="text-base font-bold text-pink-500">Birthday! Tap the cake to celebrate 🎂</div>
+                            </>
+                          )}
                           {event.type === 'holiday' && (
-                            <div className="flex items-center gap-4">
-                              <span className="text-3xl">{event.icon}</span>
-                              <div className="font-black text-slate-900 text-xl">{event.text}</div>
-                            </div>
+                            <>
+                              <div className="font-black text-slate-900 text-xl sm:text-2xl">{event.text}</div>
+                              <div className="text-base font-bold text-slate-500">Holiday — no school fun! 🎆</div>
+                            </>
                           )}
                           {event.type === 'conference' && (
-                            <div className="flex flex-col gap-1">
-                              <div className="flex items-center gap-4">
-                                <span className="text-3xl">{event.icon}</span>
-                                <div className="font-black text-indigo-600 text-xl">{event.text}</div>
-                              </div>
-                              {event.studentName && (
-                                <div className="text-black font-bold text-lg ml-12">Student: {event.studentName}</div>
-                              )}
-                            </div>
+                            <>
+                              <div className="font-black text-slate-900 text-xl sm:text-2xl">Parent-Teacher Conference</div>
+                              {event.studentName && <div className="text-lg font-bold text-slate-700">Student: {event.studentName}</div>}
+                              <div className="text-base font-bold text-slate-500">A chat with the family 🏫</div>
+                            </>
                           )}
                           {event.type === 'weather' && (
-                            <div className="flex items-center gap-4">
-                              <span className="text-3xl">{event.icon}</span>
-                              <div className="font-black text-blue-600 text-xl">{event.text}</div>
-                            </div>
+                            <>
+                              <div className="font-black text-slate-900 text-xl sm:text-2xl">{event.text}</div>
+                              <div className="text-base font-bold text-blue-500">Tap to play the weather! 🌦️</div>
+                            </>
                           )}
                           {event.type === 'sticky' && (
-                            <div className="font-bold text-slate-700 whitespace-pre-wrap text-xl line-clamp-2">{event.text}</div>
+                            <>
+                              <div className="font-bold text-slate-700 whitespace-pre-wrap text-xl line-clamp-3">{event.text}</div>
+                              <div className="text-base font-bold text-slate-500">Tap to read it big! 📝</div>
+                            </>
                           )}
                           {(event.type === 'fieldtrip' || event.type === 'assembly' || event.type === 'noschool' || event.type === 'earlydismissal' || event.type === 'spiritday' || event.type === 'pictureday') && (
-                            <div className="flex items-center gap-4">
-                              <span className="text-3xl">{event.icon}</span>
-                              <div className="font-black text-slate-900 text-xl">{event.text}</div>
-                            </div>
+                            <>
+                              <div className="font-black text-slate-900 text-xl sm:text-2xl">{event.text}</div>
+                              <div className="text-base font-bold text-slate-500">A special school day! ✨</div>
+                            </>
                           )}
                         </div>
-                        <div className="flex gap-2">
-                          {event.type === 'sticky' && (
-                            <button 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setStickyText(event.text || '');
-                                setStickyColor(event.color || STICKY_COLORS[0]);
-                                setIsEditingSticky({ date: selectedDayEvents.date, event });
-                              }}
-                              className="opacity-0 group-hover:opacity-100 text-blue-400 hover:text-blue-600 transition-all p-2"
-                            >
-                              <Pencil size={22} />
-                            </button>
-                          )}
-                          <button 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRemoveEvent(selectedDayEvents.date, event.id);
-                              setSelectedDayEvents({
-                                ...selectedDayEvents,
-                                events: selectedDayEvents.events.filter(e => e.id !== event.id)
-                              });
-                            }}
-                            className="opacity-0 group-hover:opacity-100 text-rose-400 hover:text-rose-600 transition-all p-2"
+                        <div className="flex flex-col gap-2 shrink-0">
+                          <button
+                            onClick={(e) => { e.stopPropagation(); openEditEvent(selectedDayEvents.date, event); }}
+                            aria-label={`Edit ${event.text || event.studentName || 'event'}`}
+                            className="w-11 h-11 min-w-[44px] min-h-[44px] bg-white border-2 border-blue-100 rounded-2xl flex items-center justify-center text-blue-500 hover:bg-blue-100 active:scale-90 transition-all"
                           >
-                            <Trash2 size={22} />
+                            <Pencil size={20} />
+                          </button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleRemoveEvent(selectedDayEvents.date, event.id); }}
+                            aria-label={`Delete ${event.text || event.studentName || 'event'}`}
+                            className="w-11 h-11 min-w-[44px] min-h-[44px] bg-white border-2 border-rose-100 rounded-2xl flex items-center justify-center text-rose-500 hover:bg-rose-100 active:scale-90 transition-all"
+                          >
+                            <Trash2 size={20} />
                           </button>
                         </div>
                       </div>
                     ))
                   )}
+                </div>
+
+                {/* Quick-add: add to this day without leaving the agenda */}
+                <div className="mt-6 pt-5 border-t-2 border-dashed border-slate-200">
+                  <div className="text-base font-black text-slate-500 uppercase tracking-widest mb-3">Add to this day</div>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { type: 'birthday' as const, icon: '🎂', label: 'Birthday' },
+                      { type: 'holiday' as const, icon: '🎆', label: 'Holiday' },
+                      { type: 'conference' as const, icon: '🏫', label: 'Conference' },
+                      { type: 'sticky' as const, icon: '📝', label: 'Note' },
+                      { type: 'fieldtrip' as const, icon: '🚌', label: 'Field Trip' },
+                      { type: 'pictureday' as const, icon: '📸', label: 'Picture Day' },
+                    ].map(chip => (
+                      <button
+                        key={chip.label}
+                        onClick={() => handleDrop(selectedDayEvents.date, chip.type, chip.type === 'fieldtrip' || chip.type === 'pictureday' ? { icon: chip.icon, text: chip.label } : {})}
+                        className="flex items-center gap-2 px-4 py-2.5 bg-white border-2 border-slate-200 hover:border-blue-300 hover:bg-blue-50 rounded-full text-base font-black text-slate-700 min-h-[48px] active:scale-95 transition-all"
+                      >
+                        <span className="text-xl leading-none">{chip.icon}</span>{chip.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-sm font-bold text-slate-400 mt-3">Tip: tap any event to play it, tap ✏️ to rename it.</p>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Edit any event — teacher can rename it, pick a new weather
+            or holiday, or change the student name. */}
+        <AnimatePresence>
+          {editingEvent && (
+            <div className="fixed inset-0 z-[750] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setEditingEvent(null)}>
+              <motion.div
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                className="bg-white w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border-8 border-blue-100 max-h-[90vh] overflow-y-auto custom-scrollbar"
+                onClick={e => e.stopPropagation()}
+              >
+                <h3 className="text-2xl sm:text-3xl font-black text-slate-800 mb-2 text-center">
+                  Edit {editingEvent.event.type === 'birthday' ? 'Birthday 🎂' : editingEvent.event.type === 'conference' ? 'Conference 🏫' : editingEvent.event.type === 'weather' ? 'Weather 🌦️' : editingEvent.event.type === 'holiday' ? 'Holiday 🎆' : 'Event ✨'}
+                </h3>
+                <p className="text-lg font-bold text-slate-500 text-center mb-6">Teachers can rename anything here.</p>
+
+                {(editingEvent.event.type === 'weather') && (
+                  <div className="grid grid-cols-3 gap-3 mb-6">
+                    {WEATHER_ICONS.map(w => (
+                      <button
+                        key={w.label}
+                        onClick={() => setEditPick({ icon: w.icon, text: w.label })}
+                        className={`flex flex-col items-center gap-1 p-4 rounded-2xl border-2 min-h-[72px] ${editPick?.text === w.label ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-200' : 'border-slate-100 bg-slate-50 hover:border-blue-200'}`}
+                      >
+                        <span className="text-3xl leading-none">{w.icon}</span>
+                        <span className="text-sm font-black text-slate-700">{w.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {(editingEvent.event.type === 'holiday') && (
+                  <div className="grid grid-cols-3 gap-3 mb-6 max-h-[300px] overflow-y-auto custom-scrollbar p-1">
+                    {HOLIDAYS.map(h => (
+                      <button
+                        key={h.label}
+                        onClick={() => { setEditPick({ icon: h.icon, text: h.label }); setEditName(h.label); }}
+                        className={`flex flex-col items-center gap-1 p-3 rounded-2xl border-2 min-h-[72px] ${editPick?.text === h.label ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-200' : 'border-slate-100 bg-slate-50 hover:border-blue-200'}`}
+                      >
+                        <span className="text-3xl leading-none">{h.icon}</span>
+                        <span className="text-sm font-black text-slate-900 text-center leading-tight">{h.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {editingEvent.event.type !== 'weather' && (
+                  <div className="mb-6">
+                    <label className="block text-base font-black text-slate-500 uppercase tracking-widest mb-2">
+                      {editingEvent.event.type === 'birthday' || editingEvent.event.type === 'conference' ? 'Student name' : 'Event name'}
+                    </label>
+                    <input
+                      type="text"
+                      value={editName}
+                      onChange={e => setEditName(e.target.value)}
+                      placeholder="Give it a name…"
+                      autoFocus
+                      className="w-full px-6 py-4 rounded-2xl bg-slate-50 border-4 border-slate-100 focus:border-blue-300 outline-none font-bold text-xl"
+                    />
+                  </div>
+                )}
+
+                <div className="flex gap-4">
+                  <button onClick={() => setEditingEvent(null)} className="flex-1 py-4 rounded-2xl font-black text-slate-500 bg-slate-100 hover:bg-slate-200 transition-all text-lg min-h-[56px]">Cancel</button>
+                  <button onClick={saveEditEvent} className="flex-1 py-4 rounded-2xl font-black text-white bg-blue-500 hover:bg-blue-600 shadow-xl transition-all text-lg min-h-[56px]">Save ✓</button>
                 </div>
               </motion.div>
             </div>
