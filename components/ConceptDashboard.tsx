@@ -998,7 +998,10 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
       const x2 = Math.max(boxSelectRect.x1, boxSelectRect.x2);
       const y2 = Math.max(boxSelectRect.y1, boxSelectRect.y2);
       if (Math.abs(x2 - x1) > 20 && Math.abs(y2 - y1) > 20) {
-        const enclosed = items.filter(it => it.x >= x1 && it.x <= x2 && it.y >= y1 && it.y <= y2);
+        // Touch-friendly: a 40-unit margin around the box, so a finger
+        // landing just outside a small item still selects it.
+        const m = 40;
+        const enclosed = items.filter(it => it.x >= x1 - m && it.x <= x2 + m && it.y >= y1 - m && it.y <= y2 + m);
         if (enclosed.length > 0) {
           setGroups(prev => [...prev, { id: Math.random().toString(36).substr(2, 9), itemIds: enclosed.map(it => it.id), minimized: false }]);
         }
@@ -3823,6 +3826,19 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
               )}
             </div>
           </div>
+          {activeTool === 'boxSelect' && (
+            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[80] pointer-events-none">
+              <div className="pointer-events-auto flex items-center gap-3 bg-blue-600 text-white pl-5 pr-2 py-2 rounded-full shadow-2xl border-2 border-white">
+                <span className="text-base font-black whitespace-nowrap">👆 Drag around items to group them</span>
+                <button
+                  onClick={() => { setActiveTool('select'); setBoxSelectRect(null); boxSelectStartRef.current = null; }}
+                  className="min-w-[44px] min-h-[44px] px-4 py-2 bg-white/20 hover:bg-white/30 rounded-full font-black text-base transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
           <div className="wb-toolbar h-24 py-3 bg-white/95 backdrop-blur-md border-t-2 border-slate-100 flex items-center justify-center gap-5 z-50">
             {mode === 'teacher' && currentBoardName && (
               <div className="wb-active-board flex items-center mr-2">
