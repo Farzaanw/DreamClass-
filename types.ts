@@ -37,7 +37,7 @@ export interface Whiteboard {
   name: string;
   timestamp: number;
   items: BoardItem[];
-  bg: 'plain' | 'lined' | 'grid';
+  bg: 'plain' | 'lined';
   bgColor?: string;
   drawingData?: string; // Legacy inline DataURL (migration source)
   drawingStoragePath?: string;
