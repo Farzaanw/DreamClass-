@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import confetti from 'canvas-confetti';
+import { playPartyBlower, playJingleBells, playChime, playSchoolBell, playBusHorn, playApplause, playCameraShutter, playSpooky } from '../lib/festiveSounds';
 import { 
   X, 
   ChevronLeft, 
@@ -344,21 +345,78 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
     );
   };
 
+  const burstConfetti = (colors: string[], count = 120) => {
+    confetti({ particleCount: count, spread: 70, origin: { y: 0.6 }, colors });
+    // Side cannons, a beat later — it reads as a real party popper.
+    setTimeout(() => confetti({ particleCount: 60, angle: 60, spread: 60, origin: { x: 0, y: 0.7 }, colors }), 250);
+    setTimeout(() => confetti({ particleCount: 60, angle: 120, spread: 60, origin: { x: 1, y: 0.7 }, colors }), 400);
+  };
+
   const triggerConfetti = (name: string) => {
     setCelebrationName(name);
-    
-    // Add celebration sound
+
+    // Party blower (synthesized, always works) layered over the
+    // existing celebration clip.
+    playPartyBlower();
     const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2017/2017-preview.mp3');
     audio.volume = 0.5;
     audio.play().catch(e => console.log('Celebration audio failed:', e));
 
-    confetti({
-      particleCount: 150,
-      spread: 70,
-      origin: { y: 0.6 },
-      colors: ['#FF69B4', '#FFD700', '#00BFFF', '#32CD32', '#FF4500']
-    });
+    burstConfetti(['#FF69B4', '#FFD700', '#00BFFF', '#32CD32', '#FF4500'], 150);
     setTimeout(() => setCelebrationName(null), 4000);
+  };
+
+  // One tap on an agenda event plays its sound + effect. Every
+  // playful tool gets one — holidays by name, school-day tools by
+  // type — so kids learn that tapping is how you play.
+  const triggerEventEffect = (event: CalendarEvent) => {
+    if (event.type === 'birthday') {
+      triggerConfetti(event.studentName || '');
+      return;
+    }
+    if (event.type === 'weather') {
+      triggerWeatherEffect(event.text || '');
+      return;
+    }
+    if (event.type === 'sticky') {
+      setExpandedSticky(event);
+      return;
+    }
+    if (event.type === 'holiday') {
+      const label = event.text || '';
+      if (/christmas/i.test(label)) {
+        playJingleBells();
+        triggerWeatherEffect('Snowy');
+      } else if (/halloween/i.test(label)) {
+        playSpooky();
+        burstConfetti(['#FF7518', '#000000', '#7B2FBE'], 120);
+      } else if (/new year/i.test(label)) {
+        playPartyBlower();
+        burstConfetti(['#FFD700', '#FF69B4', '#00BFFF'], 150);
+      } else if (/valentine/i.test(label)) {
+        playChime([523.25, 659.25, 783.99, 1046.5]);
+        burstConfetti(['#FF69B4', '#FF0000', '#FFB6C1'], 100);
+      } else if (/thanksgiving/i.test(label)) {
+        playChime([392, 523.25, 659.25]);
+        burstConfetti(['#FF7518', '#FFD700', '#8B4513'], 100);
+      } else if (/easter/i.test(label)) {
+        playChime([523.25, 659.25, 783.99]);
+        burstConfetti(['#FFB6C1', '#FFFF99', '#98FB98', '#87CEEB'], 100);
+      } else if (/patrick/i.test(label)) {
+        playChime([392, 523.25, 587.33]);
+        burstConfetti(['#32CD32', '#FFD700', '#228B22'], 100);
+      } else {
+        playChime();
+        burstConfetti(['#FFD700', '#00BFFF', '#FF69B4'], 100);
+      }
+      return;
+    }
+    if (event.type === 'fieldtrip') { playBusHorn(); burstConfetti(['#FFD700', '#FF7518'], 60); return; }
+    if (event.type === 'assembly') { playApplause(); burstConfetti(['#A855F7', '#FFD700'], 80); return; }
+    if (event.type === 'spiritday') { playPartyBlower(); burstConfetti(['#FF69B4', '#FFD700', '#00BFFF'], 120); return; }
+    if (event.type === 'pictureday') { playCameraShutter(); burstConfetti(['#87CEEB', '#FFFFFF'], 60); return; }
+    if (event.type === 'noschool' || event.type === 'earlydismissal') { playSchoolBell(); return; }
+    if (event.type === 'conference') { playChime([523.25, 783.99]); return; }
   };
 
   const triggerWeatherEffect = (type: string) => {
@@ -495,7 +553,7 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
             ))}
           </ToolCategory>
           <div className="mt-auto hidden md:block p-4 bg-blue-50 rounded-2xl text-base font-bold text-blue-600 italic">
-            Drag a tool onto any day — or tap a tool, then tap a date!
+            👆 Tap a tool, then tap a date to place it. Tap an event in the agenda to play its sound!
           </div>
         </div>
 
@@ -617,11 +675,7 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                       <div key={event.id} className={`p-4 sm:p-5 rounded-3xl border-2 flex items-center gap-4 transition-all hover:scale-[1.01] ${event.type === 'birthday' ? 'bg-pink-50 border-pink-200' : event.type === 'sticky' ? (event.color || STICKY_COLORS[0]) : 'bg-blue-50 border-blue-100'}`}>
                         <button
                           aria-label="Play this event"
-                          onClick={() => {
-                            if (event.type === 'birthday') triggerConfetti(event.studentName || '');
-                            if (event.type === 'weather') triggerWeatherEffect(event.text || '');
-                            if (event.type === 'sticky') setExpandedSticky(event);
-                          }}
+                          onClick={() => triggerEventEffect(event)}
                           className="shrink-0 w-14 h-14 sm:w-16 sm:h-16 bg-white rounded-full flex items-center justify-center text-3xl sm:text-4xl shadow-md border-2 border-white active:scale-90 transition-transform"
                         >
                           {event.type === 'birthday' ? '🎂' : event.type === 'conference' ? '🏫' : event.type === 'sticky' ? '📝' : (event.icon || '⭐')}
@@ -630,13 +684,15 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                           {event.type === 'birthday' && (
                             <>
                               <div className="font-black text-slate-900 text-xl sm:text-2xl truncate">{event.studentName} 🎉</div>
-                              <div className="text-base font-bold text-pink-500">Birthday! Tap the cake to celebrate 🎂</div>
+                              <div className="text-base font-bold text-pink-500">Birthday! 🎂</div>
+                              <span className="inline-block mt-1 px-3 py-1 bg-pink-500 text-white rounded-full text-sm font-black animate-pulse">👆 Tap me!</span>
                             </>
                           )}
                           {event.type === 'holiday' && (
                             <>
                               <div className="font-black text-slate-900 text-xl sm:text-2xl">{event.text}</div>
-                              <div className="text-base font-bold text-slate-500">Holiday — no school fun! 🎆</div>
+                              <div className="text-base font-bold text-slate-500">Holiday fun! 🎆</div>
+                              <span className="inline-block mt-1 px-3 py-1 bg-orange-500 text-white rounded-full text-sm font-black animate-pulse">👆 Tap me!</span>
                             </>
                           )}
                           {event.type === 'conference' && (
@@ -644,24 +700,28 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                               <div className="font-black text-slate-900 text-xl sm:text-2xl">Parent-Teacher Conference</div>
                               {event.studentName && <div className="text-lg font-bold text-slate-700">Student: {event.studentName}</div>}
                               <div className="text-base font-bold text-slate-500">A chat with the family 🏫</div>
+                              <span className="inline-block mt-1 px-3 py-1 bg-indigo-500 text-white rounded-full text-sm font-black animate-pulse">👆 Tap me!</span>
                             </>
                           )}
                           {event.type === 'weather' && (
                             <>
                               <div className="font-black text-slate-900 text-xl sm:text-2xl">{event.text}</div>
-                              <div className="text-base font-bold text-blue-500">Tap to play the weather! 🌦️</div>
+                              <div className="text-base font-bold text-blue-500">Weather! 🌦️</div>
+                              <span className="inline-block mt-1 px-3 py-1 bg-blue-500 text-white rounded-full text-sm font-black animate-pulse">👆 Tap me!</span>
                             </>
                           )}
                           {event.type === 'sticky' && (
                             <>
                               <div className="font-bold text-slate-700 whitespace-pre-wrap text-xl line-clamp-3">{event.text}</div>
-                              <div className="text-base font-bold text-slate-500">Tap to read it big! 📝</div>
+                              <div className="text-base font-bold text-slate-500">A note for you! 📝</div>
+                              <span className="inline-block mt-1 px-3 py-1 bg-slate-700 text-white rounded-full text-sm font-black animate-pulse">👆 Tap me!</span>
                             </>
                           )}
                           {(event.type === 'fieldtrip' || event.type === 'assembly' || event.type === 'noschool' || event.type === 'earlydismissal' || event.type === 'spiritday' || event.type === 'pictureday') && (
                             <>
                               <div className="font-black text-slate-900 text-xl sm:text-2xl">{event.text}</div>
                               <div className="text-base font-bold text-slate-500">A special school day! ✨</div>
+                              <span className="inline-block mt-1 px-3 py-1 bg-teal-500 text-white rounded-full text-sm font-black animate-pulse">👆 Tap me!</span>
                             </>
                           )}
                         </div>
@@ -707,7 +767,7 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                       </button>
                     ))}
                   </div>
-                  <p className="text-sm font-bold text-slate-400 mt-3">Tip: tap any event to play it, tap ✏️ to rename it.</p>
+                  <p className="text-base font-black text-blue-600 mt-3">👆 Tap any event to play its sound — tap ✏️ to rename it.</p>
                 </div>
               </motion.div>
             </div>
