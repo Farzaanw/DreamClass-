@@ -5,7 +5,7 @@ import { ChevronUp, ChevronDown, Eraser } from 'lucide-react';
 import { STICKERS, VC_WORDS, CV_WORDS, REGULAR_SIGHT_WORDS, IRREGULAR_SIGHT_WORDS, CONSONANT_DIGRAPHS, VOWEL_DIGRAPHS } from '../constants';
 import { supabase } from '../lib/supabase';
 import { STORAGE_BUCKETS, buildWhiteboardSnapshotPath, createSignedUrl, uploadFileToStorage } from '../lib/storage';
-import { playSoftClick } from '../lib/festiveSounds';
+import { playSoftClick, playTrashBloop } from '../lib/festiveSounds';
 
 interface ConceptDashboardProps {
   concept: Concept;
@@ -559,7 +559,14 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
   // button needs its own wiring. Only lives while the board is open.
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
-      if ((e.target as HTMLElement).closest('button')) playSoftClick();
+      const btn = (e.target as HTMLElement).closest('button');
+      if (!btn) return;
+      // Trash buttons play their own bloop in their handlers — don't
+      // double up with the plain click sound.
+      const isTrash = btn.textContent?.includes('🗑️')
+        || (btn.title || '').startsWith('Delete')
+        || (btn.getAttribute('aria-label') || '').startsWith('Delete');
+      if (!isTrash) playSoftClick();
     };
     document.addEventListener('click', onClick);
     return () => document.removeEventListener('click', onClick);
@@ -3843,7 +3850,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                       )}
                       {activeTool === 'select' && selectedItemId === item.id && (
                         <><button
-                          onPointerDown={(e) => { e.stopPropagation(); removeItem(item.id); }}
+                          onPointerDown={(e) => { e.stopPropagation(); playTrashBloop(); removeItem(item.id); }}
                           className="absolute -top-3 -right-3 w-12 h-12 min-w-[48px] min-h-[48px] bg-rose-500 text-white rounded-full flex items-center justify-center shadow-xl font-black text-2xl border-4 border-white z-[100] cursor-pointer hover:scale-110 transition-transform"
                         >
                           🗑️
@@ -3874,6 +3881,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                         onPointerDown={e => e.stopPropagation()}
                         onClick={(e) => {
                           e.stopPropagation();
+                          playTrashBloop();
                           deleteGroup(group.id);
                         }}
                         className="absolute -top-3 -right-3 w-11 h-11 min-w-[44px] min-h-[44px] bg-rose-500 text-white rounded-full flex items-center justify-center shadow-xl font-black text-xl border-4 border-white z-20 hover:scale-110 transition-transform"

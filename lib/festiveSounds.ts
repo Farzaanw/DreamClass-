@@ -179,3 +179,14 @@ export const playSoftClick = () => {
     tone(ac, { freq: 880, at: 0.05, dur: 0.09, type: 'sine', vol: 0.06 });
   } catch { /* ignore */ }
 };
+
+/** Playful trash bloop: a soft slide down, like something plopping
+ *  into a bin — fun for kids, quiet enough for a classroom. */
+export const playTrashBloop = () => {
+  const ac = getCtx();
+  if (!ac) return;
+  try {
+    tone(ac, { freq: 520, slideTo: 170, dur: 0.22, type: 'sine', vol: 0.12 });
+    tone(ac, { freq: 880, at: 0.16, dur: 0.12, type: 'triangle', vol: 0.06 });
+  } catch { /* ignore */ }
+};

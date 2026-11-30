@@ -8,6 +8,7 @@ import {
   Palette, Maximize2, MousePointer, Pencil, Star, Dog,
   Cloud, Rocket, Flower2
 } from 'lucide-react';
+import { playTrashBloop } from '../lib/festiveSounds';
 import { User, SubjectId, AppMode, Subject, Concept, MaterialFile, Song, Game } from '../types';
 import CalendarOverlay from './CalendarOverlay';
 import PublicLibrary, { Resource } from './PublicLibrary';
@@ -1631,7 +1632,8 @@ const Dashboard: React.FC<DashboardProps> = ({
                 {!['phonics', 'math', 'science'].includes(subject.id) && (
                   <button 
                     onClick={(e) => { 
-                      e.stopPropagation(); 
+                      e.stopPropagation();
+                      playTrashBloop();
                       setSubjectToDelete({ id: subject.id, name: subject.title });
                       setIsDeleteSubjectModalOpen(true);
                     }} 
@@ -1769,6 +1771,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                             </div>
                             <button type="button" onClick={() => restoreConcept(idx)} className="w-auto px-4 bg-emerald-50 text-emerald-500 rounded-2xl font-bold text-sm hover:bg-emerald-100 transition-colors shadow-sm">Restore</button>
                             <button type="button" onClick={() => {
+                              playTrashBloop();
                               setConceptToDeleteAction({
                                 index: idx,
                                 id: (concept as any).id,

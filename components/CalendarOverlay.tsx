@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import confetti from 'canvas-confetti';
-import { playPartyBlower, playJingleBells, playChime, playSchoolBell, playBusHorn, playApplause, playCameraShutter, playSpooky } from '../lib/festiveSounds';
+import { playPartyBlower, playJingleBells, playChime, playSchoolBell, playBusHorn, playApplause, playCameraShutter, playSpooky, playTrashBloop } from '../lib/festiveSounds';
 import { 
   X, 
   ChevronLeft, 
@@ -696,7 +696,7 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                             <Pencil size={20} />
                           </button>
                           <button
-                            onClick={(e) => { e.stopPropagation(); handleRemoveEvent(selectedDayEvents.date, event.id); }}
+                            onClick={(e) => { e.stopPropagation(); playTrashBloop(); handleRemoveEvent(selectedDayEvents.date, event.id); }}
                             aria-label={`Delete ${event.text || event.studentName || 'event'}`}
                             className="w-11 h-11 min-w-[44px] min-h-[44px] bg-white border-2 border-rose-100 rounded-2xl flex items-center justify-center text-rose-500 hover:bg-rose-100 active:scale-90 transition-all"
                           >
