@@ -18,7 +18,7 @@ import {
 
 interface CalendarEvent {
   id: string;
-  type: 'birthday' | 'weather' | 'sticky' | 'holiday' | 'conference';
+  type: 'birthday' | 'weather' | 'sticky' | 'holiday' | 'conference' | 'fieldtrip' | 'assembly' | 'noschool' | 'earlydismissal' | 'spiritday' | 'pictureday';
   icon?: string;
   text?: string;
   studentName?: string;
@@ -55,6 +55,15 @@ const HOLIDAYS = [
   { icon: '🎄', label: 'Christmas' },
 ];
 
+const SCHOOL_DAY_TOOLS = [
+  { icon: '🚌', label: 'Field Trip', type: 'fieldtrip' as const, color: 'bg-amber-500' },
+  { icon: '🎤', label: 'Assembly', type: 'assembly' as const, color: 'bg-violet-500' },
+  { icon: '🚫', label: 'No School', type: 'noschool' as const, color: 'bg-slate-500' },
+  { icon: '🕐', label: 'Early Dismissal', type: 'earlydismissal' as const, color: 'bg-teal-500' },
+  { icon: '🎉', label: 'Spirit Day', type: 'spiritday' as const, color: 'bg-pink-500' },
+  { icon: '📸', label: 'Picture Day', type: 'pictureday' as const, color: 'bg-sky-500' },
+];
+
 const STICKY_COLORS = [
   'bg-yellow-100 border-yellow-200',
   'bg-blue-100 border-blue-200',
@@ -85,6 +94,15 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
   const [isEditingSticky, setIsEditingSticky] = useState<{ date: string, event: CalendarEvent } | null>(null);
   const [dragOverDate, setDragOverDate] = useState<string | null>(null);
   const [dragging, setDragging] = useState<null | { type: string; icon: string | React.ReactNode; label: string; color?: string; offsetX: number; offsetY: number; x: number; y: number }>(null);
+  // Click-to-place: tap a tool once to "arm" it, then tap a date to place it.
+  // Drag-and-drop still works — a press that moves >10px is a drag, not a tap.
+  const [armedTool, setArmedTool] = useState<null | { type: string; icon: string | React.ReactNode; label: string; color?: string }>(null);
+  const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({
+    celebrations: true,
+    planning: true,
+    weather: false,
+    school: true,
+  });
   const [expandedSticky, setExpandedSticky] = useState<CalendarEvent | null>(null);
   const [activeWeatherEffect, setActiveWeatherEffect] = useState<string | null>(null);
   const [celebrationName, setCelebrationName] = useState<string | null>(null);
@@ -94,6 +112,14 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
   const dayRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const calendarGhostRef = useRef<HTMLDivElement>(null);
   const weatherAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setArmedTool(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const events = calendarData?.events || {};
 
@@ -145,7 +171,8 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
     onUpdateCalendarData({ events: updatedEvents });
   };
 
-  const handleDrop = (dateStr: string, type: 'birthday' | 'weather' | 'sticky' | 'holiday' | 'conference', extra?: any) => {
+  const handleDrop = (dateStr: string, type: CalendarEvent['type'], extra?: any) => {
+    setArmedTool(null);
     if (type === 'birthday') {
       setIsAddingBirthday({ date: dateStr });
     } else if (type === 'sticky') {
@@ -162,10 +189,28 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
     }
   };
 
+  // Click a date while a tool is armed: place it there, same as dropping it.
+  const handleDayClick = (dateStr: string, dayEvents: CalendarEvent[]) => {
+    if (armedTool) {
+      const extra =
+        armedTool.type === 'weather'
+          ? { icon: armedTool.icon, text: armedTool.label }
+          : SCHOOL_DAY_TOOLS.some(s => s.type === armedTool.type)
+            ? { icon: armedTool.icon, text: armedTool.label }
+            : {};
+      handleDrop(dateStr, armedTool.type as CalendarEvent['type'], extra);
+      return;
+    }
+    setSelectedDayEvents({ date: dateStr, events: dayEvents });
+  };
+
   const DraggableTool: React.FC<{ type: string, icon: string | React.ReactNode, label: string, color?: string }> = ({ type, icon, label, color }) => {
+    const isArmed = armedTool?.type === type && armedTool?.label === label;
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       e.stopPropagation();
       e.preventDefault();
+      const startX = e.clientX;
+      const startY = e.clientY;
       const rect = e.currentTarget.getBoundingClientRect();
       const offsetX = e.clientX - rect.left;
       const offsetY = e.clientY - rect.top;
@@ -176,25 +221,64 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
       const up = (ev: PointerEvent) => {
         document.removeEventListener('pointermove', move);
         document.removeEventListener('pointerup', up);
+        setDragging(null);
+        const moved = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+        // Tap (moved < 10px) = arm the tool for click-to-place.
+        // Drag (moved >= 10px) = drop it on the date under the pointer.
+        if (moved < 10) {
+          setArmedTool(prev =>
+            prev?.type === type && prev?.label === label ? null : { type, icon, label, color }
+          );
+          return;
+        }
         const target = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
         const dayEl = target?.closest('[data-date]') as HTMLElement | null;
         if (dayEl) {
           const dateStr = dayEl.getAttribute('data-date')!;
-          handleDrop(dateStr, type as any, type === 'weather' ? { icon, text: label } : {});
+          const extra =
+            type === 'weather'
+              ? { icon, text: label }
+              : SCHOOL_DAY_TOOLS.some(s => s.type === type)
+                ? { icon, text: label }
+                : {};
+          handleDrop(dateStr, type as any, extra);
         }
-        setDragging(null);
       };
       document.addEventListener('pointermove', move);
       document.addEventListener('pointerup', up);
     };
-  
+
     return (
       <div
         onPointerDown={handlePointerDown}
-        className={`flex flex-col items-center gap-1 p-3 rounded-2xl bg-white shadow-sm border-2 border-slate-100 cursor-grab active:cursor-grabbing hover:scale-105 transition-all hover:border-blue-200 touch-none`}
+        role="button"
+        aria-pressed={isArmed}
+        title={isArmed ? `Tap a date to place ${label}, or tap again to cancel` : `Drag ${label} onto a date, or tap to place it`}
+        className={`flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-white shadow-sm border-2 cursor-grab active:cursor-grabbing hover:scale-105 transition-all touch-none min-h-[64px] min-w-[72px] ${isArmed ? 'border-blue-500 ring-4 ring-blue-100 bg-blue-50' : 'border-slate-100 hover:border-blue-200'}`}
       >
-        <div className="text-4xl">{icon}</div>
-        <span className="text-sm font-black uppercase tracking-widest text-slate-400">{label}</span>
+        <div className="text-4xl leading-none">{icon}</div>
+        <span className="text-base font-black uppercase tracking-wider text-slate-500 text-center leading-tight">{label}</span>
+        {isArmed && <span className="text-xs font-black text-blue-600 uppercase">Tap a date ✓</span>}
+      </div>
+    );
+  };
+
+  const ToolCategory: React.FC<{ id: string; title: string; emoji: string; children: React.ReactNode }> = ({ id, title, emoji, children }) => {
+    const open = expandedCategories[id] !== false;
+    return (
+      <div className="w-full">
+        <button
+          type="button"
+          onClick={() => setExpandedCategories(prev => ({ ...prev, [id]: !open }))}
+          aria-expanded={open}
+          className="w-full flex items-center justify-between gap-2 px-3 py-3 rounded-2xl bg-white border-2 border-slate-100 hover:border-blue-200 transition-all min-h-[52px]"
+        >
+          <span className="flex items-center gap-2 text-base font-black text-slate-700">
+            <span className="text-2xl leading-none">{emoji}</span>{title}
+          </span>
+          <span className={`text-slate-400 text-xl transition-transform ${open ? 'rotate-180' : ''}`}>⌄</span>
+        </button>
+        {open && <div className="flex md:flex-col gap-3 mt-3 overflow-x-auto md:overflow-visible pb-1">{children}</div>}
       </div>
     );
   };
@@ -262,17 +346,19 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
           ref={el => dayRefs.current[dateStr] = el}
           data-date={dateStr}
           className={`min-h-[80px] sm:min-h-[110px] p-1.5 sm:p-2 border-2 rounded-2xl transition-all relative group overflow-hidden ${
-            dragOverDate === dateStr 
+            armedTool
+              ? 'border-blue-300 bg-blue-50/40 hover:border-blue-500 hover:ring-4 hover:ring-blue-100 cursor-pointer'
+              : dragOverDate === dateStr 
               ? 'border-blue-500 bg-blue-100/50 ring-4 ring-blue-50 shadow-lg scale-[1.02] z-10' 
               : isToday 
                 ? 'border-blue-400 bg-blue-50/50 shadow-inner' 
                 : 'border-slate-100 bg-white hover:border-blue-200 hover:shadow-md'
           } touch-none`}
-          onClick={() => setSelectedDayEvents({ date: dateStr, events: dayEvents })}
+          onClick={() => handleDayClick(dateStr, dayEvents)}
           onPointerEnter={() => setDragOverDate(dateStr)}
           onPointerLeave={() => setDragOverDate(null)}
         >
-          <span className={`text-sm sm:text-base font-black ${isToday ? 'text-blue-600' : 'text-slate-400'}`}>{d}</span>
+          <span className={`text-base sm:text-lg font-black ${isToday ? 'text-blue-600' : 'text-slate-500'}`}>{d}</span>
           
           <div className="flex flex-wrap gap-0.5 sm:gap-1 mt-0.5 sm:mt-1">
             {dayEvents.map(event => (
@@ -302,6 +388,11 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                     📝
                   </div>
                 )}
+                {(event.type === 'fieldtrip' || event.type === 'assembly' || event.type === 'noschool' || event.type === 'earlydismissal' || event.type === 'spiritday' || event.type === 'pictureday') && (
+                  <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs shadow-lg border-2 border-white z-20 ${SCHOOL_DAY_TOOLS.find(s => s.type === event.type)?.color || 'bg-slate-500'} text-white`} title={event.text}>
+                    {event.icon}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -322,18 +413,28 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
         onClick={e => e.stopPropagation()}
       >
         {/* Sidebar Tools */}
-        <div className="w-full md:w-56 bg-slate-50 p-6 border-b-4 md:border-b-0 md:border-r-4 border-slate-100 flex md:flex-col gap-4 overflow-x-auto md:overflow-y-auto hide-scrollbar">
-          <h3 className="hidden md:block text-sm font-black text-slate-400 uppercase tracking-widest mb-2">Calendar Tools</h3>
-          <DraggableTool type="birthday" icon="🎂" label="Birthday" />
-          <DraggableTool type="holiday" icon="🎆" label="Holiday" />
-          <DraggableTool type="conference" icon="🏫" label="Conference" />
-          <DraggableTool type="sticky" icon="📝" label="Sticky Note" />
-          <div className="hidden md:block h-px bg-slate-200 my-2"></div>
-          {WEATHER_ICONS.map(w => (
-            <DraggableTool key={w.label} type="weather" icon={w.icon} label={w.label} />
-          ))}
-          <div className="mt-auto hidden md:block p-4 bg-blue-50 rounded-2xl text-sm font-bold text-blue-600 italic">
-            Drag tools onto any day to add them!
+        <div className="w-full md:w-64 bg-slate-50 p-6 border-b-4 md:border-b-0 md:border-r-4 border-slate-100 flex md:flex-col gap-4 overflow-x-auto md:overflow-y-auto hide-scrollbar">
+          <h3 className="hidden md:block text-base font-black text-slate-500 uppercase tracking-widest mb-2">Calendar Tools</h3>
+          <ToolCategory id="celebrations" title="Celebrations" emoji="🎉">
+            <DraggableTool type="birthday" icon="🎂" label="Birthday" />
+            <DraggableTool type="holiday" icon="🎆" label="Holiday" />
+          </ToolCategory>
+          <ToolCategory id="planning" title="Planning" emoji="📋">
+            <DraggableTool type="conference" icon="🏫" label="Conference" />
+            <DraggableTool type="sticky" icon="📝" label="Sticky Note" />
+          </ToolCategory>
+          <ToolCategory id="weather" title="Weather" emoji="🌤️">
+            {WEATHER_ICONS.map(w => (
+              <DraggableTool key={w.label} type="weather" icon={w.icon} label={w.label} />
+            ))}
+          </ToolCategory>
+          <ToolCategory id="school" title="School Days" emoji="🏫">
+            {SCHOOL_DAY_TOOLS.map(s => (
+              <DraggableTool key={s.label} type={s.type} icon={s.icon} label={s.label} />
+            ))}
+          </ToolCategory>
+          <div className="mt-auto hidden md:block p-4 bg-blue-50 rounded-2xl text-base font-bold text-blue-600 italic">
+            Drag a tool onto any day — or tap a tool, then tap a date!
           </div>
         </div>
 
@@ -350,7 +451,7 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
             <div className="flex items-center gap-2 sm:gap-4">
               <button 
                 onClick={goToToday}
-                className="px-5 py-2.5 bg-white/20 hover:bg-white/30 rounded-xl text-sm font-black uppercase tracking-widest transition-all active:scale-95"
+                className="px-5 py-2.5 bg-white/20 hover:bg-white/30 rounded-xl text-base font-black uppercase tracking-widest transition-all active:scale-95 min-h-[44px]"
               >
                 Today
               </button>
@@ -362,10 +463,23 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
             </div>
           </div>
 
+          {armedTool && (
+            <div className="mx-4 sm:mx-6 mt-4 p-4 bg-blue-50 border-2 border-blue-200 rounded-2xl flex items-center justify-between gap-4">
+              <span className="text-base sm:text-lg font-black text-blue-700">
+                {armedTool.icon} Tap a date to place <span className="underline">{armedTool.label}</span>
+              </span>
+              <button
+                onClick={() => setArmedTool(null)}
+                className="shrink-0 px-4 py-2 bg-white border-2 border-blue-200 rounded-xl text-base font-black text-blue-600 hover:bg-blue-100 min-h-[44px]"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 custom-scrollbar">
             <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-4">
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-                <div key={day} className="text-center font-black text-slate-400 text-sm sm:text-base uppercase tracking-widest py-2">{day}</div>
+                <div key={day} className="text-center font-black text-slate-500 text-base sm:text-lg uppercase tracking-widest py-2">{day}</div>
               ))}
               {renderCalendar()}
             </div>
@@ -393,7 +507,7 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
 
                 <div className="space-y-4 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
                   {selectedDayEvents.events.length === 0 ? (
-                    <div className="text-center py-10 text-slate-400 font-bold italic text-lg">No events scheduled for this day.</div>
+                    <div className="text-center py-10 text-slate-400 font-bold italic text-xl">No events scheduled for this day.</div>
                   ) : (
                     selectedDayEvents.events.map(event => (
                       <div key={event.id} className={`p-5 rounded-2xl border-2 flex items-center gap-4 group cursor-pointer transition-all hover:scale-[1.02] ${event.type === 'birthday' ? 'bg-pink-50 border-pink-100' : event.type === 'sticky' ? (event.color || STICKY_COLORS[0]) : 'bg-blue-50 border-blue-100'}`}>
@@ -402,32 +516,38 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                           if (event.type === 'weather') triggerWeatherEffect(event.text || '');
                           if (event.type === 'sticky') setExpandedSticky(event);
                         }}>
-                          {event.type === 'birthday' && <div className="font-black text-black text-lg">{event.studentName} 🎉</div>}
+                          {event.type === 'birthday' && <div className="font-black text-black text-xl">{event.studentName} 🎉</div>}
                           {event.type === 'holiday' && (
                             <div className="flex items-center gap-4">
                               <span className="text-3xl">{event.icon}</span>
-                              <div className="font-black text-orange-600 text-lg">{event.text}</div>
+                              <div className="font-black text-slate-900 text-xl">{event.text}</div>
                             </div>
                           )}
                           {event.type === 'conference' && (
                             <div className="flex flex-col gap-1">
                               <div className="flex items-center gap-4">
                                 <span className="text-3xl">{event.icon}</span>
-                                <div className="font-black text-indigo-600 text-lg">{event.text}</div>
+                                <div className="font-black text-indigo-600 text-xl">{event.text}</div>
                               </div>
                               {event.studentName && (
-                                <div className="text-black font-bold ml-12">Student: {event.studentName}</div>
+                                <div className="text-black font-bold text-lg ml-12">Student: {event.studentName}</div>
                               )}
                             </div>
                           )}
                           {event.type === 'weather' && (
                             <div className="flex items-center gap-4">
                               <span className="text-3xl">{event.icon}</span>
-                              <div className="font-black text-blue-600 text-lg">{event.text}</div>
+                              <div className="font-black text-blue-600 text-xl">{event.text}</div>
                             </div>
                           )}
                           {event.type === 'sticky' && (
-                            <div className="font-bold text-slate-700 whitespace-pre-wrap text-lg line-clamp-2">{event.text}</div>
+                            <div className="font-bold text-slate-700 whitespace-pre-wrap text-xl line-clamp-2">{event.text}</div>
+                          )}
+                          {(event.type === 'fieldtrip' || event.type === 'assembly' || event.type === 'noschool' || event.type === 'earlydismissal' || event.type === 'spiritday' || event.type === 'pictureday') && (
+                            <div className="flex items-center gap-4">
+                              <span className="text-3xl">{event.icon}</span>
+                              <div className="font-black text-slate-900 text-xl">{event.text}</div>
+                            </div>
                           )}
                         </div>
                         <div className="flex gap-2">
@@ -489,7 +609,7 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                       className="flex flex-col items-center gap-2 p-4 rounded-2xl bg-orange-50 hover:bg-orange-100 border-2 border-transparent hover:border-orange-200 transition-all group"
                     >
                       <span className="text-4xl group-hover:scale-110 transition-transform">{h.icon}</span>
-                      <span className="text-[11px] font-black uppercase tracking-tighter text-orange-600 text-center leading-tight">{h.label}</span>
+                      <span className="text-sm font-black uppercase tracking-tight text-slate-900 text-center leading-tight">{h.label}</span>
                     </button>
                   ))}
                 </div>
@@ -885,6 +1005,16 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
           )}
         </AnimatePresence>
       </motion.div>
+
+      {dragging && (
+        <div
+          className="fixed z-[1000] pointer-events-none flex flex-col items-center gap-1 p-3 rounded-2xl bg-white shadow-2xl border-2 border-blue-400 opacity-90"
+          style={{ left: dragging.x - dragging.offsetX, top: dragging.y - dragging.offsetY }}
+        >
+          <div className="text-4xl leading-none">{dragging.icon}</div>
+          <span className="text-base font-black uppercase tracking-wider text-slate-500">{dragging.label}</span>
+        </div>
+      )}
 
       <style>{`
         @keyframes bounce-gentle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
