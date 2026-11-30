@@ -266,6 +266,17 @@ const App: React.FC = () => {
   const [currentView, setCurrentView] = useState<View>('landing');
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'signup'>('login');
   const [recoveryMode, setRecoveryMode] = useState(false);
+  // Synchronous mirror of recoveryMode. The first A1 fix only checked the
+  // URL hash for `type=recovery`, but Supabase JS v2 (PKCE, the default)
+  // sends recovery links as `?code=...` — no `type=recovery` in the URL
+  // at all. So getSession() exchanged the code, returned a session, and
+  // fetchUserData() (a long async chain of profile/subject/design
+  // fetches) finished *after* PASSWORD_RECOVERY had shown the
+  // Update Secret Key screen, and overwrote it with mode-selection.
+  // This ref is set synchronously on PASSWORD_RECOVERY and checked
+  // again right before fetchUserData() logs anyone in, so no async
+  // fetch can win the race.
+  const recoveryModeRef = useRef(false);
   const [appMode, setAppMode] = useState<AppMode | null>(null);
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
   const [selectedConcept, setSelectedConcept] = useState<Concept | null>(null);
@@ -374,27 +385,33 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    // A password-recovery link lands with `type=recovery` in the URL hash.
-    // That session is only for changing the password — it must NOT log the
-    // user into the app until they have actually set a new one.
-    const isRecoveryUrl = () =>
-      typeof window !== 'undefined' &&
-      (window.location.hash.includes('type=recovery') ||
-        window.location.search.includes('type=recovery'));
-
-    // 1. Initial Session Check
+    // Auth State Change Listener — this is the ONLY place that logs a
+    // user in. The old code also called getSession().then(fetchUserData)
+    // on mount, which raced PASSWORD_RECOVERY: getSession() exchanges
+    // the PKCE `?code=...` from the recovery email and returns a
+    // session before the recovery event is processed, so the user was
+    // logged in before they could change their password.
+    // onAuthStateChange fires INITIAL_SESSION / SIGNED_IN /
+    // PASSWORD_RECOVERY on subscribe, so no separate initial check
+    // is needed. getSession() is still called once, only to trigger
+    // the code exchange — it must never log anyone in by itself.
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session && !isRecoveryUrl()) {
-        fetchUserData(session.user.id);
-      } else if (session && isRecoveryUrl()) {
+      if (!session) return;
+      if (
+        typeof window !== 'undefined' &&
+        (window.location.hash.includes('type=recovery') ||
+          window.location.search.includes('type=recovery'))
+      ) {
+        recoveryModeRef.current = true;
         setRecoveryMode(true);
         setCurrentView('auth');
       }
+      // Otherwise: do nothing here. onAuthStateChange below handles it.
     });
 
-    // 2. Auth State Change Listener
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY') {
+        recoveryModeRef.current = true;
         setRecoveryMode(true);
         setCurrentView('auth');
         // Do NOT fetch user data / log in here. The recovery session is
@@ -402,9 +419,16 @@ const App: React.FC = () => {
         return;
       }
 
+      // A fetch started before the recovery event must not log in either.
+      if (recoveryModeRef.current) {
+        setCurrentView('auth');
+        return;
+      }
+
       if (session) {
         fetchUserData(session.user.id);
       } else {
+        recoveryModeRef.current = false;
         setCurrentUser(null);
         setCurrentView('landing');
         setRecoveryMode(false);
@@ -415,6 +439,9 @@ const App: React.FC = () => {
   }, []);
 
   const fetchUserData = async (userId: string) => {
+    // If a password-recovery event arrived while this fetch was in
+    // flight, bail out — the user must change their password first.
+    if (recoveryModeRef.current) return;
     try {
       // 1. Get current session metadata as a fallback for the name
       const { data: { session } } = await supabase.auth.getSession();
@@ -551,6 +578,10 @@ const App: React.FC = () => {
 
       const baseMaterials: MaterialFile[] = profile?.materials || [];
       const hydratedMaterials = await Promise.all(baseMaterials.map(resolveMaterialSignedUrl));
+
+      // Check again right before logging in — the recovery event can
+      // arrive at any point during the fetches above.
+      if (recoveryModeRef.current) return;
 
       // Always set the user, even if data is still thin
       setCurrentUser({
@@ -1415,6 +1446,7 @@ const App: React.FC = () => {
             // Password was changed, then the recovery session was signed
             // out in Auth.tsx. Send the user to log in with the new
             // password (which also lets their password manager save it).
+            recoveryModeRef.current = false;
             setRecoveryMode(false);
             setAuthInitialMode('login');
             setCurrentView('auth');
