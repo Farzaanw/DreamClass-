@@ -1314,7 +1314,21 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
 
     const worldPos = screenToWorld(screenX !== undefined ? screenX : defaultX, screenY !== undefined ? screenY : defaultY);
     const newItem: BoardItem = { id: Math.random().toString(36).substr(2, 9), content, type, x: worldPos.wx, y: worldPos.wy, scale: 1, rotation: 0, metadata };
-    setItems(prev => [...prev, newItem]);
+    const nextItems = [...items, newItem];
+    setItems(nextItems);
+
+    // Save IMMEDIATELY (no 3s wait): if the teacher switches boards
+    // right after dropping an item, the debounced auto-save's timer is
+    // cleared on unmount and the item would be lost. This writes the
+    // live board state only — never History; Save is still the only
+    // way a board gets filed there. The debounced auto-save still runs
+    // for everything else (moves, colours, drawings) and no-ops here
+    // via its change check, so this doesn't double-write.
+    const snapshot = { ...buildBoardSnapshot({ includeDrawing: false }), items: nextItems };
+    onSaveDesignRef.current({
+      ...design,
+      conceptBoards: { ...(design.conceptBoards || {}), [concept.id]: snapshot },
+    });
 
     // Briefly highlight dropped item
     setDroppedItemId(newItem.id);
