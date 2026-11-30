@@ -223,8 +223,12 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
   const saveEditEvent = () => {
     if (!editingEvent) return;
     const { date, event } = editingEvent;
-    if ((event.type === 'weather' || event.type === 'holiday') && editPick) {
+    if (event.type === 'weather' && editPick) {
       handleUpdateEvent(date, event.id, { icon: editPick.icon, text: editPick.text });
+    } else if (event.type === 'holiday' && editPick) {
+      // A picked holiday sets the icon; a typed name wins for the title,
+      // so the teacher can rename it (e.g. 'Winter Break').
+      handleUpdateEvent(date, event.id, { icon: editPick.icon, text: editName.trim() || editPick.text });
     } else if (event.type === 'birthday' || event.type === 'conference') {
       if (editName.trim()) handleUpdateEvent(date, event.id, { studentName: editName.trim() });
     } else if (editName.trim()) {
@@ -874,6 +878,112 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                     className="flex-1 py-4 rounded-2xl font-black text-white bg-slate-800 hover:bg-slate-900 shadow-xl transition-all"
                   >
                     Update
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Edit Event Modal — every agenda item's pencil button opens this */}
+        <AnimatePresence>
+          {editingEvent && (
+            <div className="fixed inset-0 z-[700] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setEditingEvent(null)}>
+              <motion.div
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                className="bg-white w-full max-w-sm rounded-[2.5rem] shadow-2xl p-8 border-8 border-blue-100"
+                onClick={e => e.stopPropagation()}
+              >
+                <h3 className="text-2xl font-black text-slate-800 mb-6 text-center">
+                  {editingEvent.event.type === 'birthday' ? 'Edit Birthday 🎂'
+                    : editingEvent.event.type === 'conference' ? 'Edit Conference 🏫'
+                    : editingEvent.event.type === 'weather' ? 'Edit Weather'
+                    : editingEvent.event.type === 'holiday' ? 'Edit Holiday 🎆'
+                    : 'Edit Event ✏️'}
+                </h3>
+
+                {(editingEvent.event.type === 'birthday' || editingEvent.event.type === 'conference') && (
+                  <div className="mb-2">
+                    <label className="block text-base font-black text-slate-500 uppercase tracking-widest mb-2">Student name</label>
+                    <input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') saveEditEvent(); }}
+                      placeholder="Student name"
+                      className="w-full px-6 py-4 bg-slate-50 border-4 border-slate-100 rounded-2xl font-black text-slate-800 text-xl focus:border-blue-400 focus:bg-white outline-none transition-all placeholder:text-slate-300"
+                      autoFocus
+                    />
+                  </div>
+                )}
+
+                {editingEvent.event.type === 'weather' && editPick && (
+                  <div className="grid grid-cols-3 gap-3 mb-2">
+                    {WEATHER_ICONS.map(w => (
+                      <button
+                        key={w.label}
+                        onClick={() => setEditPick({ icon: w.icon, text: w.label })}
+                        className={`flex flex-col items-center gap-1 p-4 rounded-2xl border-2 transition-all min-h-[64px] ${editPick.text === w.label ? 'bg-blue-50 border-blue-400 scale-105' : 'bg-slate-50 border-slate-100 hover:border-blue-200'}`}
+                      >
+                        <span className="text-4xl">{w.icon}</span>
+                        <span className="text-sm font-black text-slate-900">{w.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {editingEvent.event.type === 'holiday' && editPick && (
+                  <>
+                    <div className="grid grid-cols-3 gap-3 max-h-[260px] overflow-y-auto p-1 mb-4 custom-scrollbar">
+                      {HOLIDAYS.map(h => (
+                        <button
+                          key={h.label}
+                          onClick={() => { setEditPick({ icon: h.icon, text: h.label }); setEditName(h.label); }}
+                          className={`flex flex-col items-center gap-1 p-3 rounded-2xl border-2 transition-all min-h-[64px] ${editPick.text === h.label ? 'bg-orange-50 border-orange-400 scale-105' : 'bg-slate-50 border-slate-100 hover:border-orange-200'}`}
+                        >
+                          <span className="text-3xl">{h.icon}</span>
+                          <span className="text-xs font-black text-slate-900 text-center leading-tight">{h.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <label className="block text-base font-black text-slate-500 uppercase tracking-widest mb-2">Title</label>
+                    <input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') saveEditEvent(); }}
+                      placeholder="Holiday name"
+                      className="w-full px-6 py-4 bg-slate-50 border-4 border-slate-100 rounded-2xl font-black text-slate-800 text-xl focus:border-blue-400 focus:bg-white outline-none transition-all placeholder:text-slate-300"
+                    />
+                  </>
+                )}
+
+                {editingEvent.event.type !== 'birthday' && editingEvent.event.type !== 'conference' && editingEvent.event.type !== 'weather' && editingEvent.event.type !== 'holiday' && (
+                  <div className="mb-2">
+                    <label className="block text-base font-black text-slate-500 uppercase tracking-widest mb-2">Title</label>
+                    <input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') saveEditEvent(); }}
+                      placeholder="Event title"
+                      className="w-full px-6 py-4 bg-slate-50 border-4 border-slate-100 rounded-2xl font-black text-slate-800 text-xl focus:border-blue-400 focus:bg-white outline-none transition-all placeholder:text-slate-300"
+                      autoFocus
+                    />
+                  </div>
+                )}
+
+                <div className="flex gap-4 mt-6">
+                  <button
+                    onClick={() => setEditingEvent(null)}
+                    className="flex-1 py-4 rounded-2xl font-black text-slate-500 bg-slate-100 hover:bg-slate-200 transition-all min-h-[56px] text-lg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={saveEditEvent}
+                    className="flex-[1.5] py-4 rounded-2xl font-black text-white bg-blue-500 hover:bg-blue-600 shadow-xl transition-all min-h-[56px] text-lg"
+                  >
+                    Save 💾
                   </button>
                 </div>
               </motion.div>
