@@ -1316,13 +1316,13 @@ const Dashboard: React.FC<DashboardProps> = ({
             <div className="cursor-menu-container relative ml-4">
               <button 
                 onClick={() => setShowCursorMenu(!showCursorMenu)}
-                className={`flex items-center gap-2 bg-white px-4 py-2 rounded-2xl border-2 shadow-sm transition-all ${showCursorMenu ? 'border-blue-300' : 'border-slate-100 hover:border-blue-200'}`}
+                className={`flex items-center gap-3 bg-white px-5 sm:px-6 py-3 rounded-3xl border-2 shadow-sm transition-all min-h-[56px] ${showCursorMenu ? 'border-blue-300' : 'border-slate-100 hover:border-blue-200'}`}
               >
-                <div className="w-8 h-8 bg-blue-50 rounded-lg flex items-center justify-center text-blue-500">
-                  <MousePointer size={18} />
+                <div className="w-11 h-11 bg-blue-50 rounded-xl flex items-center justify-center text-blue-500 shrink-0">
+                  <MousePointer size={22} />
                 </div>
-                <span className="text-sm font-black text-slate-700">Cursor Style</span>
-                <ChevronDown size={14} className={`text-slate-400 transition-transform ${showCursorMenu ? 'rotate-180' : ''}`} />
+                <span className="text-base sm:text-lg font-black text-slate-700">Cursor Style</span>
+                <ChevronDown size={18} className={`text-slate-400 transition-transform shrink-0 ${showCursorMenu ? 'rotate-180' : ''}`} />
               </button>
 
               <AnimatePresence>
@@ -1331,21 +1331,21 @@ const Dashboard: React.FC<DashboardProps> = ({
                     initial={{ opacity: 0, y: 10, scale: 0.95 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                    className="absolute top-full left-0 mt-2 w-64 bg-white rounded-3xl shadow-2xl border-2 border-blue-50 z-[100] p-4 overflow-hidden"
+                    className="absolute top-full left-0 mt-2 w-80 sm:w-[22rem] bg-white rounded-3xl shadow-2xl border-2 border-blue-50 z-[100] p-5 sm:p-6 overflow-hidden"
                   >
-                    <div className="space-y-4">
+                    <div className="space-y-5">
                       {/* Colors */}
                       <div>
                         <div className="flex items-center gap-2 mb-2 text-blue-500">
-                          <Palette size={16} />
-                          <span className="text-xs font-bold uppercase tracking-wider">Colors</span>
+                          <Palette size={18} />
+                          <span className="text-sm font-bold uppercase tracking-wider">Colors</span>
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex gap-3">
                           {['default', 'red', 'blue', 'green', 'purple'].map(c => (
                             <button 
                               key={c}
                               onClick={() => onCursorStyleChange({ ...cursorStyle, color: c })}
-                              className={`w-8 h-8 rounded-full border-2 transition-all ${cursorStyle.color === c ? 'border-blue-500 scale-110 shadow-md' : 'border-transparent hover:scale-105'}`}
+                              className={`w-11 h-11 min-w-[44px] min-h-[44px] rounded-full border-2 transition-all ${cursorStyle.color === c ? 'border-blue-500 scale-110 shadow-md' : 'border-transparent hover:scale-105'}`}
                               style={{ backgroundColor: c === 'default' ? '#000' : (c === 'red' ? '#ef4444' : (c === 'blue' ? '#3b82f6' : (c === 'green' ? '#22c55e' : '#a855f7'))) }}
                               title={c}
                             />
@@ -1356,15 +1356,15 @@ const Dashboard: React.FC<DashboardProps> = ({
                       {/* Sizes */}
                       <div>
                         <div className="flex items-center gap-2 mb-2 text-blue-500">
-                          <Maximize2 size={16} />
-                          <span className="text-xs font-bold uppercase tracking-wider">Size</span>
+                          <Maximize2 size={18} />
+                          <span className="text-sm font-bold uppercase tracking-wider">Size</span>
                         </div>
                         <div className="grid grid-cols-3 gap-2">
                           {['normal', 'large', 'extra-large'].map(s => (
                             <button 
                               key={s}
                               onClick={() => onCursorStyleChange({ ...cursorStyle, size: s })}
-                              className={`py-2 px-2 rounded-xl text-xs font-bold transition-all border-2 ${cursorStyle.size === s ? 'bg-blue-500 text-white border-blue-500' : 'bg-gray-50 text-gray-600 border-gray-100 hover:bg-gray-100'}`}
+                              className={`py-3 px-2 rounded-xl text-base font-bold transition-all border-2 min-h-[48px] ${cursorStyle.size === s ? 'bg-blue-500 text-white border-blue-500' : 'bg-gray-50 text-gray-600 border-gray-100 hover:bg-gray-100'}`}
                             >
                               {s.replace('-', ' ')}
                             </button>
@@ -1375,22 +1375,23 @@ const Dashboard: React.FC<DashboardProps> = ({
                       {/* Styles */}
                       <div>
                         <div className="flex items-center gap-2 mb-2 text-blue-500">
-                          <MousePointer2 size={16} />
-                          <span className="text-xs font-bold uppercase tracking-wider">Style</span>
+                          <MousePointer2 size={18} />
+                          <span className="text-sm font-bold uppercase tracking-wider">Style</span>
                         </div>
                         <div className="grid grid-cols-4 gap-2">
                           {[
-                            { id: 'arrow', icon: <MousePointer2 size={14} /> },
-                            { id: 'crosshair', icon: <Crosshair size={14} /> },
-                            { id: 'pencil', icon: <Pencil size={14} fill="currentColor" /> },
-                            { id: 'star', icon: <Star size={14} /> }
+                            { id: 'arrow', label: 'Arrow', icon: <MousePointer2 size={20} /> },
+                            { id: 'crosshair', label: 'Cross', icon: <Crosshair size={20} /> },
+                            { id: 'pencil', label: 'Pencil', icon: <Pencil size={20} fill="currentColor" /> },
+                            { id: 'star', label: 'Star', icon: <Star size={20} /> }
                           ].map(st => (
-                            <button 
+                            <button
                               key={st.id}
                               onClick={() => onCursorStyleChange({ ...cursorStyle, style: st.id })}
-                              className={`flex items-center justify-center py-3 rounded-xl transition-all border-2 ${cursorStyle.style === st.id ? 'bg-blue-500 text-white border-blue-500' : 'bg-gray-50 text-gray-600 border-gray-100 hover:bg-gray-100'}`}
+                              className={`flex flex-col items-center justify-center gap-1 py-3 px-1 rounded-xl transition-all border-2 min-h-[56px] ${cursorStyle.style === st.id ? 'bg-blue-500 text-white border-blue-500' : 'bg-gray-50 text-gray-600 border-gray-100 hover:bg-gray-100'}`}
                             >
                               {st.icon}
+                              <span className="text-xs sm:text-sm font-bold leading-none">{st.label}</span>
                             </button>
                           ))}
                         </div>
@@ -1399,25 +1400,26 @@ const Dashboard: React.FC<DashboardProps> = ({
                       {/* Trails */}
                       <div>
                         <div className="flex items-center gap-2 mb-2 text-blue-500">
-                          <Cloud size={16} />
-                          <span className="text-xs font-bold uppercase tracking-wider">Trails</span>
+                          <Cloud size={18} />
+                          <span className="text-sm font-bold uppercase tracking-wider">Trails</span>
                         </div>
                         <div className="grid grid-cols-4 gap-2">
                           {[
-                            { id: 'none', icon: '🚫' },
-                            { id: 'rainbow', icon: '🌈' },
-                            { id: 'sparkle', icon: '✨' },
-                            { id: 'bubble', icon: '🫧' },
-                            { id: 'flower', icon: '🌸' },
-                            { id: 'rocket', icon: '🚀' },
-                            { id: 'music', icon: '🎵' }
+                            { id: 'none', label: 'None', icon: '🚫' },
+                            { id: 'rainbow', label: 'Rainbow', icon: '🌈' },
+                            { id: 'sparkle', label: 'Sparkle', icon: '✨' },
+                            { id: 'bubble', label: 'Bubble', icon: '🫧' },
+                            { id: 'flower', label: 'Flower', icon: '🌸' },
+                            { id: 'rocket', label: 'Rocket', icon: '🚀' },
+                            { id: 'music', label: 'Music', icon: '🎵' }
                           ].map(tr => (
-                            <button 
+                            <button
                               key={tr.id}
                               onClick={() => onCursorStyleChange({ ...cursorStyle, trail: tr.id })}
-                              className={`flex items-center justify-center py-3 rounded-xl transition-all border-2 ${cursorStyle.trail === tr.id ? 'bg-blue-500 text-white border-blue-500' : 'bg-gray-50 text-gray-600 border-gray-100 hover:bg-gray-100'}`}
+                              className={`flex flex-col items-center justify-center gap-1 py-3 px-1 rounded-xl transition-all border-2 min-h-[56px] ${cursorStyle.trail === tr.id ? 'bg-blue-500 text-white border-blue-500' : 'bg-gray-50 text-gray-600 border-gray-100 hover:bg-gray-100'}`}
                             >
-                              <span className="text-base">{tr.icon}</span>
+                              <span className="text-xl leading-none">{tr.icon}</span>
+                              <span className="text-xs sm:text-sm font-bold leading-none">{tr.label}</span>
                             </button>
                           ))}
                         </div>
@@ -1426,21 +1428,22 @@ const Dashboard: React.FC<DashboardProps> = ({
                       {/* Animations */}
                       <div>
                         <div className="flex items-center gap-2 mb-2 text-blue-500">
-                          <Sparkles size={16} />
-                          <span className="text-xs font-bold uppercase tracking-wider">Animation</span>
+                          <Sparkles size={18} />
+                          <span className="text-sm font-bold uppercase tracking-wider">Animation</span>
                         </div>
                         <div className="grid grid-cols-3 gap-2">
                           {[
-                            { id: 'none', icon: '🚫' },
-                            { id: 'glowing', icon: '✨' },
-                            { id: 'pulsing', icon: '💓' }
+                            { id: 'none', label: 'None', icon: '🚫' },
+                            { id: 'glowing', label: 'Glow', icon: '✨' },
+                            { id: 'pulsing', label: 'Pulse', icon: '💓' }
                           ].map(ani => (
-                            <button 
+                            <button
                               key={ani.id}
                               onClick={() => onCursorStyleChange({ ...cursorStyle, animation: ani.id })}
-                              className={`flex items-center justify-center py-3 rounded-xl transition-all border-2 ${cursorStyle.animation === ani.id ? 'bg-blue-500 text-white border-blue-500' : 'bg-gray-50 text-gray-600 border-gray-100 hover:bg-gray-100'}`}
+                              className={`flex flex-col items-center justify-center gap-1 py-3 px-1 rounded-xl transition-all border-2 min-h-[56px] ${cursorStyle.animation === ani.id ? 'bg-blue-500 text-white border-blue-500' : 'bg-gray-50 text-gray-600 border-gray-100 hover:bg-gray-100'}`}
                             >
-                              <span className="text-base">{ani.icon}</span>
+                              <span className="text-xl leading-none">{ani.icon}</span>
+                              <span className="text-xs sm:text-sm font-bold leading-none">{ani.label}</span>
                             </button>
                           ))}
                         </div>
@@ -1738,7 +1741,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                 </div>
               </div>
               <input type="text" placeholder="Subject Name" className="w-full px-8 py-4 rounded-3xl border-4 border-blue-50 bg-white focus:border-blue-300 focus:outline-none text-lg font-bold text-black" value={newName} onChange={(e) => setNewName(e.target.value)} required />
-              <div className="space-y-4">
+              <div className="space-y-5">
                 <div className="flex justify-between items-center px-4"><label className="text-base font-black text-gray-600 tracking-wide">CONCEPTS</label><button type="button" onClick={addConceptField} className="text-blue-600 font-black text-lg flex items-center gap-2"><span className="text-2xl leading-none">+</span><span>Add</span></button></div>
                 {concepts.map((concept, idx) => {
                   if ((concept as any).isArchived) return null;
@@ -1755,7 +1758,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                     <h4 className="text-sm font-black text-slate-400 tracking-widest uppercase flex items-center gap-2 mb-4">
                       <span>📦</span> Archived Concepts
                     </h4>
-                    <div className="space-y-4">
+                    <div className="space-y-5">
                       {concepts.map((concept, idx) => {
                         if (!(concept as any).isArchived) return null;
                         return (
