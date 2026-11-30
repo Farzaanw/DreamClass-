@@ -1960,21 +1960,20 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
       conceptBoards: { ...(design.conceptBoards || {}), [concept.id]: newBoard }
     });
 
-    // No flash, no 'Saved!' — the naming popup already confirmed it,
-    // and History shows the result.
-    setSaveStatus('idle');
-
-    if (onSuccess) {
-      onSuccess();
-    }
-
-    // OPTIMIZATION: Fire-and-forget the Supabase upload (does NOT block UI)
-    (async () => {
-      try {
-        const drawingBlob = await drawingBlobPromise;
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return;
-
+    // The save is NOT done until the drawing upload AND the History
+    // table upsert finish. The old code called onSuccess() right after
+    // the optimistic local update and let the upload run in the
+    // background — so "Save & New Board" cleared the board before the
+    // upload captured the canvas (blank drawing) and before the
+    // History row landed, and the clear's stale design then
+    // overwrote the optimistic save in local state, so the board
+    // vanished from History. The optimistic local update above keeps
+    // the UI instant; only the follow-up action (opening a fresh
+    // board) waits for the real write.
+    try {
+      const drawingBlob = await drawingBlobPromise;
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
         let drawingStoragePath: string | undefined;
         let drawingSignedUrl: string | undefined;
 
@@ -2004,10 +2003,20 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
             drawing_data: null,
             timestamp: Date.now()
           });
-      } catch (err) {
-        console.error('Background save failed (non-blocking):', err);
       }
-    })();
+    } catch (err) {
+      console.error('Background save failed (non-blocking):', err);
+    }
+
+    // No flash, no 'Saved!' — the naming popup already confirmed it,
+    // and History shows the result.
+    setSaveStatus('idle');
+
+    // Only now, with the board safely in History, run the follow-up
+    // (e.g. clearing the board for a new one).
+    if (onSuccess) {
+      onSuccess();
+    }
   };
 
   const handleSaveBoard = (onSuccess?: () => void) => {
@@ -2089,9 +2098,14 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
   const executeClearEverything = (saveFirst: boolean) => {
     const clearAction = () => {
       resetBoardState();
-      const updatedConceptBoards = { ...(design.conceptBoards || {}) };
+      // Build from the LATEST design, not this render's stale closure:
+      // the optimistic save above already filed the board in
+      // designRef.current.whiteboards, and a stale payload here would
+      // overwrite it and drop the saved board from History.
+      const latest = designRef.current;
+      const updatedConceptBoards = { ...(latest.conceptBoards || {}) };
       delete updatedConceptBoards[concept.id];
-      onSaveDesign({ ...design, conceptBoards: updatedConceptBoards });
+      onSaveDesign({ ...latest, conceptBoards: updatedConceptBoards });
       setIsNewBoardModalOpen(false);
     };
 
@@ -2968,6 +2982,15 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                 <div className="bg-slate-800 text-white px-3 py-1.5 rounded-xl font-black text-xs uppercase tracking-widest shadow-xl border-2 border-white whitespace-nowrap">Redo</div>
               </div>
             </div>
+          </div>
+
+          {/* Saved board title — appears when a board is opened from
+              History (restoreBoardState sets currentBoardName); a fresh
+              board shows "Untitled board". Sits between the undo/redo
+              arrows and the New button. */}
+          <div className="wb-board-title ml-2 flex items-center gap-2 px-4 py-2 bg-slate-50 rounded-xl border-2 border-slate-100 min-w-0 max-w-[260px]" title={currentBoardName || 'Untitled board'}>
+            <span className="text-lg shrink-0">📝</span>
+            <span className={`font-black text-lg truncate ${currentBoardName ? 'text-slate-800' : 'text-slate-400'}`}>{currentBoardName || 'Untitled board'}</span>
           </div>
 
           {/* Concept Switcher for Teacher Mode */}
