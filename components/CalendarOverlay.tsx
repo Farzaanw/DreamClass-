@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import confetti from 'canvas-confetti';
+import { playPartyBlower, playJingleBells, playChime, playSchoolBell, playBusHorn, playApplause, playCameraShutter, playSpooky, playTrashBloop } from '../lib/festiveSounds';
 import { 
   X, 
   ChevronLeft, 
@@ -18,7 +19,7 @@ import {
 
 interface CalendarEvent {
   id: string;
-  type: 'birthday' | 'weather' | 'sticky' | 'holiday' | 'conference';
+  type: 'birthday' | 'weather' | 'sticky' | 'holiday' | 'conference' | 'fieldtrip' | 'assembly' | 'noschool' | 'earlydismissal' | 'spiritday' | 'pictureday';
   icon?: string;
   text?: string;
   studentName?: string;
@@ -55,6 +56,15 @@ const HOLIDAYS = [
   { icon: '🎄', label: 'Christmas' },
 ];
 
+const SCHOOL_DAY_TOOLS = [
+  { icon: '🚌', label: 'Field Trip', type: 'fieldtrip' as const, color: 'bg-amber-500' },
+  { icon: '🎤', label: 'Assembly', type: 'assembly' as const, color: 'bg-violet-500' },
+  { icon: '🚫', label: 'No School', type: 'noschool' as const, color: 'bg-slate-500' },
+  { icon: '🕐', label: 'Early Dismissal', type: 'earlydismissal' as const, color: 'bg-teal-500' },
+  { icon: '🎉', label: 'Spirit Day', type: 'spiritday' as const, color: 'bg-pink-500' },
+  { icon: '📸', label: 'Picture Day', type: 'pictureday' as const, color: 'bg-sky-500' },
+];
+
 const STICKY_COLORS = [
   'bg-yellow-100 border-yellow-200',
   'bg-blue-100 border-blue-200',
@@ -83,8 +93,23 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
   const [isAddingHoliday, setIsAddingHoliday] = useState<{ date: string } | null>(null);
   const [isAddingConference, setIsAddingConference] = useState<{ date: string } | null>(null);
   const [isEditingSticky, setIsEditingSticky] = useState<{ date: string, event: CalendarEvent } | null>(null);
+  // Generic edit — every tool item is editable by the teacher, not just
+  // sticky notes. Birthday/conference edit the student name, weather and
+  // holiday pick a new icon/label, everything else edits its name.
+  const [editingEvent, setEditingEvent] = useState<{ date: string, event: CalendarEvent } | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPick, setEditPick] = useState<{ icon: string; text: string } | null>(null);
   const [dragOverDate, setDragOverDate] = useState<string | null>(null);
   const [dragging, setDragging] = useState<null | { type: string; icon: string | React.ReactNode; label: string; color?: string; offsetX: number; offsetY: number; x: number; y: number }>(null);
+  // Click-to-place: tap a tool once to "arm" it, then tap a date to place it.
+  // Drag-and-drop still works — a press that moves >10px is a drag, not a tap.
+  const [armedTool, setArmedTool] = useState<null | { type: string; icon: string | React.ReactNode; label: string; color?: string }>(null);
+  const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({
+    celebrations: true,
+    planning: true,
+    weather: false,
+    school: true,
+  });
   const [expandedSticky, setExpandedSticky] = useState<CalendarEvent | null>(null);
   const [activeWeatherEffect, setActiveWeatherEffect] = useState<string | null>(null);
   const [celebrationName, setCelebrationName] = useState<string | null>(null);
@@ -94,6 +119,39 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
   const dayRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const calendarGhostRef = useRef<HTMLDivElement>(null);
   const weatherAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setArmedTool(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const todayStr = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+
+  // Open today's agenda automatically when the calendar opens, so the
+  // teacher lands on what matters today instead of an empty grid.
+  useEffect(() => {
+    const today = todayStr();
+    setSelectedDayEvents({ date: today, events: (calendarData?.events || {})[today] || [] });
+    // Only on open — closing/reopening the calendar re-runs this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep the open agenda in sync when events are added/edited/removed.
+  useEffect(() => {
+    if (selectedDayEvents) {
+      setSelectedDayEvents({
+        date: selectedDayEvents.date,
+        events: (calendarData?.events || {})[selectedDayEvents.date] || [],
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendarData]);
 
   const events = calendarData?.events || {};
 
@@ -145,7 +203,42 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
     onUpdateCalendarData({ events: updatedEvents });
   };
 
-  const handleDrop = (dateStr: string, type: 'birthday' | 'weather' | 'sticky' | 'holiday' | 'conference', extra?: any) => {
+  const openEditEvent = (dateStr: string, event: CalendarEvent) => {
+    // Sticky notes keep their existing colour-picker editor.
+    if (event.type === 'sticky') {
+      setStickyText(event.text || '');
+      setStickyColor(event.color || STICKY_COLORS[0]);
+      setIsEditingSticky({ date: dateStr, event });
+      return;
+    }
+    setEditName(event.studentName || event.text || '');
+    setEditPick(
+      event.type === 'weather' || event.type === 'holiday'
+        ? { icon: event.icon || '', text: event.text || '' }
+        : null
+    );
+    setEditingEvent({ date: dateStr, event });
+  };
+
+  const saveEditEvent = () => {
+    if (!editingEvent) return;
+    const { date, event } = editingEvent;
+    if (event.type === 'weather' && editPick) {
+      handleUpdateEvent(date, event.id, { icon: editPick.icon, text: editPick.text });
+    } else if (event.type === 'holiday' && editPick) {
+      // A picked holiday sets the icon; a typed name wins for the title,
+      // so the teacher can rename it (e.g. 'Winter Break').
+      handleUpdateEvent(date, event.id, { icon: editPick.icon, text: editName.trim() || editPick.text });
+    } else if (event.type === 'birthday' || event.type === 'conference') {
+      if (editName.trim()) handleUpdateEvent(date, event.id, { studentName: editName.trim() });
+    } else if (editName.trim()) {
+      handleUpdateEvent(date, event.id, { text: editName.trim() });
+    }
+    setEditingEvent(null);
+  };
+
+  const handleDrop = (dateStr: string, type: CalendarEvent['type'], extra?: any) => {
+    setArmedTool(null);
     if (type === 'birthday') {
       setIsAddingBirthday({ date: dateStr });
     } else if (type === 'sticky') {
@@ -162,10 +255,28 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
     }
   };
 
+  // Click a date while a tool is armed: place it there, same as dropping it.
+  const handleDayClick = (dateStr: string, dayEvents: CalendarEvent[]) => {
+    if (armedTool) {
+      const extra =
+        armedTool.type === 'weather'
+          ? { icon: armedTool.icon, text: armedTool.label }
+          : SCHOOL_DAY_TOOLS.some(s => s.type === armedTool.type)
+            ? { icon: armedTool.icon, text: armedTool.label }
+            : {};
+      handleDrop(dateStr, armedTool.type as CalendarEvent['type'], extra);
+      return;
+    }
+    setSelectedDayEvents({ date: dateStr, events: dayEvents });
+  };
+
   const DraggableTool: React.FC<{ type: string, icon: string | React.ReactNode, label: string, color?: string }> = ({ type, icon, label, color }) => {
+    const isArmed = armedTool?.type === type && armedTool?.label === label;
     const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
       e.stopPropagation();
       e.preventDefault();
+      const startX = e.clientX;
+      const startY = e.clientY;
       const rect = e.currentTarget.getBoundingClientRect();
       const offsetX = e.clientX - rect.left;
       const offsetY = e.clientY - rect.top;
@@ -176,44 +287,140 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
       const up = (ev: PointerEvent) => {
         document.removeEventListener('pointermove', move);
         document.removeEventListener('pointerup', up);
+        setDragging(null);
+        const moved = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+        // Tap (moved < 10px) = arm the tool for click-to-place.
+        // Drag (moved >= 10px) = drop it on the date under the pointer.
+        if (moved < 10) {
+          setArmedTool(prev =>
+            prev?.type === type && prev?.label === label ? null : { type, icon, label, color }
+          );
+          return;
+        }
         const target = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
         const dayEl = target?.closest('[data-date]') as HTMLElement | null;
         if (dayEl) {
           const dateStr = dayEl.getAttribute('data-date')!;
-          handleDrop(dateStr, type as any, type === 'weather' ? { icon, text: label } : {});
+          const extra =
+            type === 'weather'
+              ? { icon, text: label }
+              : SCHOOL_DAY_TOOLS.some(s => s.type === type)
+                ? { icon, text: label }
+                : {};
+          handleDrop(dateStr, type as any, extra);
         }
-        setDragging(null);
       };
       document.addEventListener('pointermove', move);
       document.addEventListener('pointerup', up);
     };
-  
+
     return (
       <div
         onPointerDown={handlePointerDown}
-        className={`flex flex-col items-center gap-1 p-3 rounded-2xl bg-white shadow-sm border-2 border-slate-100 cursor-grab active:cursor-grabbing hover:scale-105 transition-all hover:border-blue-200 touch-none`}
+        role="button"
+        aria-pressed={isArmed}
+        title={isArmed ? `Tap a date to place ${label}, or tap again to cancel` : `Drag ${label} onto a date, or tap to place it`}
+        className={`flex flex-col items-center justify-center gap-1 p-3 rounded-2xl bg-white shadow-sm border-2 cursor-grab active:cursor-grabbing hover:scale-105 transition-all touch-none min-h-[64px] min-w-[72px] ${isArmed ? 'border-blue-500 ring-4 ring-blue-100 bg-blue-50' : 'border-slate-100 hover:border-blue-200'}`}
       >
-        <div className="text-4xl">{icon}</div>
-        <span className="text-sm font-black uppercase tracking-widest text-slate-400">{label}</span>
+        <div className="text-4xl leading-none">{icon}</div>
+        <span className="text-base font-black uppercase tracking-wider text-slate-500 text-center leading-tight">{label}</span>
+        {isArmed && <span className="text-xs font-black text-blue-600 uppercase">Tap a date ✓</span>}
       </div>
     );
   };
 
+  const ToolCategory: React.FC<{ id: string; title: string; emoji: string; children: React.ReactNode }> = ({ id, title, emoji, children }) => {
+    const open = expandedCategories[id] !== false;
+    return (
+      <div className="w-full">
+        <button
+          type="button"
+          onClick={() => setExpandedCategories(prev => ({ ...prev, [id]: !open }))}
+          aria-expanded={open}
+          className="w-full flex items-center justify-between gap-2 px-3 py-3 rounded-2xl bg-white border-2 border-slate-100 hover:border-blue-200 transition-all min-h-[52px]"
+        >
+          <span className="flex items-center gap-2 text-base font-black text-slate-700">
+            <span className="text-2xl leading-none">{emoji}</span>{title}
+          </span>
+          <span className={`text-slate-400 text-xl transition-transform ${open ? 'rotate-180' : ''}`}>⌄</span>
+        </button>
+        {open && <div className="flex md:flex-col gap-3 mt-3 overflow-x-auto md:overflow-visible pb-1">{children}</div>}
+      </div>
+    );
+  };
+
+  const burstConfetti = (colors: string[], count = 120) => {
+    confetti({ particleCount: count, spread: 70, origin: { y: 0.6 }, colors });
+    // Side cannons, a beat later — it reads as a real party popper.
+    setTimeout(() => confetti({ particleCount: 60, angle: 60, spread: 60, origin: { x: 0, y: 0.7 }, colors }), 250);
+    setTimeout(() => confetti({ particleCount: 60, angle: 120, spread: 60, origin: { x: 1, y: 0.7 }, colors }), 400);
+  };
+
   const triggerConfetti = (name: string) => {
     setCelebrationName(name);
-    
-    // Add celebration sound
+
+    // Party blower (synthesized, always works) layered over the
+    // existing celebration clip.
+    playPartyBlower();
     const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2017/2017-preview.mp3');
     audio.volume = 0.5;
     audio.play().catch(e => console.log('Celebration audio failed:', e));
 
-    confetti({
-      particleCount: 150,
-      spread: 70,
-      origin: { y: 0.6 },
-      colors: ['#FF69B4', '#FFD700', '#00BFFF', '#32CD32', '#FF4500']
-    });
+    burstConfetti(['#FF69B4', '#FFD700', '#00BFFF', '#32CD32', '#FF4500'], 150);
     setTimeout(() => setCelebrationName(null), 4000);
+  };
+
+  // One tap on an agenda event plays its sound + effect. Every
+  // playful tool gets one — holidays by name, school-day tools by
+  // type — so kids learn that tapping is how you play.
+  const triggerEventEffect = (event: CalendarEvent) => {
+    if (event.type === 'birthday') {
+      triggerConfetti(event.studentName || '');
+      return;
+    }
+    if (event.type === 'weather') {
+      triggerWeatherEffect(event.text || '');
+      return;
+    }
+    if (event.type === 'sticky') {
+      setExpandedSticky(event);
+      return;
+    }
+    if (event.type === 'holiday') {
+      const label = event.text || '';
+      if (/christmas/i.test(label)) {
+        playJingleBells();
+        triggerWeatherEffect('Snowy');
+      } else if (/halloween/i.test(label)) {
+        playSpooky();
+        burstConfetti(['#FF7518', '#000000', '#7B2FBE'], 120);
+      } else if (/new year/i.test(label)) {
+        playPartyBlower();
+        burstConfetti(['#FFD700', '#FF69B4', '#00BFFF'], 150);
+      } else if (/valentine/i.test(label)) {
+        playChime([523.25, 659.25, 783.99, 1046.5]);
+        burstConfetti(['#FF69B4', '#FF0000', '#FFB6C1'], 100);
+      } else if (/thanksgiving/i.test(label)) {
+        playChime([392, 523.25, 659.25]);
+        burstConfetti(['#FF7518', '#FFD700', '#8B4513'], 100);
+      } else if (/easter/i.test(label)) {
+        playChime([523.25, 659.25, 783.99]);
+        burstConfetti(['#FFB6C1', '#FFFF99', '#98FB98', '#87CEEB'], 100);
+      } else if (/patrick/i.test(label)) {
+        playChime([392, 523.25, 587.33]);
+        burstConfetti(['#32CD32', '#FFD700', '#228B22'], 100);
+      } else {
+        playChime();
+        burstConfetti(['#FFD700', '#00BFFF', '#FF69B4'], 100);
+      }
+      return;
+    }
+    if (event.type === 'fieldtrip') { playBusHorn(); burstConfetti(['#FFD700', '#FF7518'], 60); return; }
+    if (event.type === 'assembly') { playApplause(); burstConfetti(['#A855F7', '#FFD700'], 80); return; }
+    if (event.type === 'spiritday') { playPartyBlower(); burstConfetti(['#FF69B4', '#FFD700', '#00BFFF'], 120); return; }
+    if (event.type === 'pictureday') { playCameraShutter(); burstConfetti(['#87CEEB', '#FFFFFF'], 60); return; }
+    if (event.type === 'noschool' || event.type === 'earlydismissal') { playSchoolBell(); return; }
+    if (event.type === 'conference') { playChime([523.25, 783.99]); return; }
   };
 
   const triggerWeatherEffect = (type: string) => {
@@ -262,17 +469,19 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
           ref={el => dayRefs.current[dateStr] = el}
           data-date={dateStr}
           className={`min-h-[80px] sm:min-h-[110px] p-1.5 sm:p-2 border-2 rounded-2xl transition-all relative group overflow-hidden ${
-            dragOverDate === dateStr 
+            armedTool
+              ? 'border-blue-300 bg-blue-50/40 hover:border-blue-500 hover:ring-4 hover:ring-blue-100 cursor-pointer'
+              : dragOverDate === dateStr 
               ? 'border-blue-500 bg-blue-100/50 ring-4 ring-blue-50 shadow-lg scale-[1.02] z-10' 
               : isToday 
                 ? 'border-blue-400 bg-blue-50/50 shadow-inner' 
                 : 'border-slate-100 bg-white hover:border-blue-200 hover:shadow-md'
           } touch-none`}
-          onClick={() => setSelectedDayEvents({ date: dateStr, events: dayEvents })}
+          onClick={() => handleDayClick(dateStr, dayEvents)}
           onPointerEnter={() => setDragOverDate(dateStr)}
           onPointerLeave={() => setDragOverDate(null)}
         >
-          <span className={`text-sm sm:text-base font-black ${isToday ? 'text-blue-600' : 'text-slate-400'}`}>{d}</span>
+          <span className={`text-base sm:text-lg font-black ${isToday ? 'text-blue-600' : 'text-slate-500'}`}>{d}</span>
           
           <div className="flex flex-wrap gap-0.5 sm:gap-1 mt-0.5 sm:mt-1">
             {dayEvents.map(event => (
@@ -302,6 +511,11 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                     📝
                   </div>
                 )}
+                {(event.type === 'fieldtrip' || event.type === 'assembly' || event.type === 'noschool' || event.type === 'earlydismissal' || event.type === 'spiritday' || event.type === 'pictureday') && (
+                  <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs shadow-lg border-2 border-white z-20 ${SCHOOL_DAY_TOOLS.find(s => s.type === event.type)?.color || 'bg-slate-500'} text-white`} title={event.text}>
+                    {event.icon}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -322,18 +536,28 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
         onClick={e => e.stopPropagation()}
       >
         {/* Sidebar Tools */}
-        <div className="w-full md:w-56 bg-slate-50 p-6 border-b-4 md:border-b-0 md:border-r-4 border-slate-100 flex md:flex-col gap-4 overflow-x-auto md:overflow-y-auto hide-scrollbar">
-          <h3 className="hidden md:block text-sm font-black text-slate-400 uppercase tracking-widest mb-2">Calendar Tools</h3>
-          <DraggableTool type="birthday" icon="🎂" label="Birthday" />
-          <DraggableTool type="holiday" icon="🎆" label="Holiday" />
-          <DraggableTool type="conference" icon="🏫" label="Conference" />
-          <DraggableTool type="sticky" icon="📝" label="Sticky Note" />
-          <div className="hidden md:block h-px bg-slate-200 my-2"></div>
-          {WEATHER_ICONS.map(w => (
-            <DraggableTool key={w.label} type="weather" icon={w.icon} label={w.label} />
-          ))}
-          <div className="mt-auto hidden md:block p-4 bg-blue-50 rounded-2xl text-sm font-bold text-blue-600 italic">
-            Drag tools onto any day to add them!
+        <div className="w-full md:w-64 bg-slate-50 p-6 border-b-4 md:border-b-0 md:border-r-4 border-slate-100 flex md:flex-col gap-4 overflow-x-auto md:overflow-y-auto hide-scrollbar">
+          <h3 className="hidden md:block text-base font-black text-slate-500 uppercase tracking-widest mb-2">Calendar Tools</h3>
+          <ToolCategory id="celebrations" title="Celebrations" emoji="🎉">
+            <DraggableTool type="birthday" icon="🎂" label="Birthday" />
+            <DraggableTool type="holiday" icon="🎆" label="Holiday" />
+          </ToolCategory>
+          <ToolCategory id="planning" title="Planning" emoji="📋">
+            <DraggableTool type="conference" icon="🏫" label="Conference" />
+            <DraggableTool type="sticky" icon="📝" label="Sticky Note" />
+          </ToolCategory>
+          <ToolCategory id="weather" title="Weather" emoji="🌤️">
+            {WEATHER_ICONS.map(w => (
+              <DraggableTool key={w.label} type="weather" icon={w.icon} label={w.label} />
+            ))}
+          </ToolCategory>
+          <ToolCategory id="school" title="School Days" emoji="🏫">
+            {SCHOOL_DAY_TOOLS.map(s => (
+              <DraggableTool key={s.label} type={s.type} icon={s.icon} label={s.label} />
+            ))}
+          </ToolCategory>
+          <div className="mt-auto hidden md:block p-4 bg-blue-50 rounded-2xl text-base font-bold text-blue-600 italic">
+            👆 Tap a tool, then tap a date to place it. Tap an event in the agenda to play its sound!
           </div>
         </div>
 
@@ -350,7 +574,7 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
             <div className="flex items-center gap-2 sm:gap-4">
               <button 
                 onClick={goToToday}
-                className="px-5 py-2.5 bg-white/20 hover:bg-white/30 rounded-xl text-sm font-black uppercase tracking-widest transition-all active:scale-95"
+                className="px-5 py-2.5 bg-white/20 hover:bg-white/30 rounded-xl text-base font-black uppercase tracking-widest transition-all active:scale-95 min-h-[44px]"
               >
                 Today
               </button>
@@ -362,10 +586,23 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
             </div>
           </div>
 
+          {armedTool && (
+            <div className="mx-4 sm:mx-6 mt-4 p-4 bg-blue-50 border-2 border-blue-200 rounded-2xl flex items-center justify-between gap-4">
+              <span className="text-base sm:text-lg font-black text-blue-700">
+                {armedTool.icon} Tap a date to place <span className="underline">{armedTool.label}</span>
+              </span>
+              <button
+                onClick={() => setArmedTool(null)}
+                className="shrink-0 px-4 py-2 bg-white border-2 border-blue-200 rounded-xl text-base font-black text-blue-600 hover:bg-blue-100 min-h-[44px]"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 custom-scrollbar">
             <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-4">
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-                <div key={day} className="text-center font-black text-slate-400 text-sm sm:text-base uppercase tracking-widest py-2">{day}</div>
+                <div key={day} className="text-center font-black text-slate-500 text-base sm:text-lg uppercase tracking-widest py-2">{day}</div>
               ))}
               {renderCalendar()}
             </div>
@@ -373,94 +610,124 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
         </div>
 
 
-        {/* Day Details Modal */}
+        {/* Day Details Modal — kept simple: day + date, then a plain
+            list of the day's events. Tapping a row still plays its
+            sound; edit/delete stay on each row. */}
         <AnimatePresence>
           {selectedDayEvents && (
             <div className="fixed inset-0 z-[600] flex items-center justify-center p-4 bg-black/20 backdrop-blur-sm" onClick={() => setSelectedDayEvents(null)}>
-              <motion.div 
+              <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 20 }}
-                className="bg-white w-full max-w-md rounded-[2.5rem] shadow-2xl p-8 border-8 border-blue-50"
+                className="bg-white w-full max-w-lg rounded-[2.5rem] shadow-2xl p-6 sm:p-8 border-8 border-blue-50 max-h-[90vh] overflow-y-auto custom-scrollbar"
                 onClick={e => e.stopPropagation()}
               >
-                <div className="flex justify-between items-center mb-6">
-                  <h3 className="text-2xl font-black text-slate-800">
-                    {new Date(selectedDayEvents.date + 'T00:00:00').toLocaleDateString('default', { month: 'long', day: 'numeric', year: 'numeric' })}
-                  </h3>
-                  <button onClick={() => setSelectedDayEvents(null)} className="text-slate-300 hover:text-rose-500 transition-colors"><X size={24} /></button>
+                <div className="flex justify-between items-start gap-4 mb-4">
+                  <div>
+                    <h3 className="text-2xl sm:text-3xl font-black text-slate-800 leading-tight">
+                      {new Date(selectedDayEvents.date + 'T00:00:00').toLocaleDateString('default', { weekday: 'long', month: 'long', day: 'numeric' })}
+                    </h3>
+                    <p className="text-lg font-bold text-slate-500 mt-1">
+                      {selectedDayEvents.events.length === 0
+                        ? 'Nothing planned yet.'
+                        : selectedDayEvents.events.length === 1
+                          ? '1 thing today.'
+                          : `${selectedDayEvents.events.length} things today.`}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setSelectedDayEvents(null)}
+                    aria-label="Close agenda"
+                    className="shrink-0 w-11 h-11 min-w-[44px] min-h-[44px] bg-slate-100 hover:bg-rose-100 rounded-2xl flex items-center justify-center text-slate-500 hover:text-rose-500 transition-colors"
+                  >
+                    <X size={24} />
+                  </button>
                 </div>
+                {selectedDayEvents.date !== todayStr() && (
+                  <button
+                    onClick={() => {
+                      const today = todayStr();
+                      setCurrentDate(new Date(today + 'T00:00:00'));
+                      setSelectedDayEvents({ date: today, events: events[today] || [] });
+                    }}
+                    className="mb-4 px-4 py-2 bg-blue-50 hover:bg-blue-100 rounded-full text-base font-black text-blue-600 min-h-[44px]"
+                  >
+                    ← Back to today
+                  </button>
+                )}
 
-                <div className="space-y-4 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
+                <div className="space-y-3">
                   {selectedDayEvents.events.length === 0 ? (
-                    <div className="text-center py-10 text-slate-400 font-bold italic text-lg">No events scheduled for this day.</div>
+                    <div className="text-center py-8 px-4 bg-blue-50/60 rounded-3xl border-2 border-dashed border-blue-200">
+                      <div className="text-xl font-black text-slate-700">Nothing planned yet.</div>
+                      <div className="text-lg font-bold text-slate-500 mt-1">Add something fun below.</div>
+                    </div>
                   ) : (
                     selectedDayEvents.events.map(event => (
-                      <div key={event.id} className={`p-5 rounded-2xl border-2 flex items-center gap-4 group cursor-pointer transition-all hover:scale-[1.02] ${event.type === 'birthday' ? 'bg-pink-50 border-pink-100' : event.type === 'sticky' ? (event.color || STICKY_COLORS[0]) : 'bg-blue-50 border-blue-100'}`}>
-                        <div className="flex-1" onClick={() => {
-                          if (event.type === 'birthday') triggerConfetti(event.studentName || '');
-                          if (event.type === 'weather') triggerWeatherEffect(event.text || '');
-                          if (event.type === 'sticky') setExpandedSticky(event);
-                        }}>
-                          {event.type === 'birthday' && <div className="font-black text-black text-lg">{event.studentName} 🎉</div>}
-                          {event.type === 'holiday' && (
-                            <div className="flex items-center gap-4">
-                              <span className="text-3xl">{event.icon}</span>
-                              <div className="font-black text-orange-600 text-lg">{event.text}</div>
-                            </div>
+                      <div key={event.id} className={`p-4 rounded-3xl border-2 flex items-center gap-4 ${event.type === 'birthday' ? 'bg-pink-50 border-pink-200' : event.type === 'sticky' ? (event.color || STICKY_COLORS[0]) : 'bg-blue-50 border-blue-100'}`}>
+                        <button
+                          aria-label="Play this event"
+                          onClick={() => triggerEventEffect(event)}
+                          className="shrink-0 w-12 h-12 bg-white rounded-full flex items-center justify-center text-2xl shadow-md border-2 border-white active:scale-90 transition-transform"
+                        >
+                          {event.type === 'birthday' ? '🎂' : event.type === 'conference' ? '🏫' : event.type === 'sticky' ? '📝' : (event.icon || '⭐')}
+                        </button>
+                        <div className="flex-1 min-w-0">
+                          {event.type === 'birthday' && (
+                            <div className="font-black text-slate-900 text-xl sm:text-2xl truncate">{event.studentName}</div>
                           )}
                           {event.type === 'conference' && (
-                            <div className="flex flex-col gap-1">
-                              <div className="flex items-center gap-4">
-                                <span className="text-3xl">{event.icon}</span>
-                                <div className="font-black text-indigo-600 text-lg">{event.text}</div>
-                              </div>
-                              {event.studentName && (
-                                <div className="text-black font-bold ml-12">Student: {event.studentName}</div>
-                              )}
-                            </div>
+                            <>
+                              <div className="font-black text-slate-900 text-xl sm:text-2xl">Parent-Teacher Conference</div>
+                              {event.studentName && <div className="text-lg font-bold text-slate-700">{event.studentName}</div>}
+                            </>
                           )}
-                          {event.type === 'weather' && (
-                            <div className="flex items-center gap-4">
-                              <span className="text-3xl">{event.icon}</span>
-                              <div className="font-black text-blue-600 text-lg">{event.text}</div>
-                            </div>
-                          )}
-                          {event.type === 'sticky' && (
-                            <div className="font-bold text-slate-700 whitespace-pre-wrap text-lg line-clamp-2">{event.text}</div>
+                          {event.type !== 'birthday' && event.type !== 'conference' && (
+                            <div className="font-black text-slate-900 text-xl sm:text-2xl break-words">{event.text}</div>
                           )}
                         </div>
-                        <div className="flex gap-2">
-                          {event.type === 'sticky' && (
-                            <button 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setStickyText(event.text || '');
-                                setStickyColor(event.color || STICKY_COLORS[0]);
-                                setIsEditingSticky({ date: selectedDayEvents.date, event });
-                              }}
-                              className="opacity-0 group-hover:opacity-100 text-blue-400 hover:text-blue-600 transition-all p-2"
-                            >
-                              <Pencil size={22} />
-                            </button>
-                          )}
-                          <button 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRemoveEvent(selectedDayEvents.date, event.id);
-                              setSelectedDayEvents({
-                                ...selectedDayEvents,
-                                events: selectedDayEvents.events.filter(e => e.id !== event.id)
-                              });
-                            }}
-                            className="opacity-0 group-hover:opacity-100 text-rose-400 hover:text-rose-600 transition-all p-2"
+                        <div className="flex gap-2 shrink-0">
+                          <button
+                            onClick={(e) => { e.stopPropagation(); openEditEvent(selectedDayEvents.date, event); }}
+                            aria-label={`Edit ${event.text || event.studentName || 'event'}`}
+                            className="w-11 h-11 min-w-[44px] min-h-[44px] bg-white border-2 border-blue-100 rounded-2xl flex items-center justify-center text-blue-500 hover:bg-blue-100 active:scale-90 transition-all"
                           >
-                            <Trash2 size={22} />
+                            <Pencil size={20} />
+                          </button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); playTrashBloop(); handleRemoveEvent(selectedDayEvents.date, event.id); }}
+                            aria-label={`Delete ${event.text || event.studentName || 'event'}`}
+                            className="w-11 h-11 min-w-[44px] min-h-[44px] bg-white border-2 border-rose-100 rounded-2xl flex items-center justify-center text-rose-500 hover:bg-rose-100 active:scale-90 transition-all"
+                          >
+                            <Trash2 size={20} />
                           </button>
                         </div>
                       </div>
                     ))
                   )}
+                </div>
+
+                <div className="mt-6 pt-5 border-t-2 border-dashed border-slate-200">
+                  <div className="text-base font-black text-slate-500 uppercase tracking-widest mb-3">Add to this day</div>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { type: 'birthday' as const, icon: '🎂', label: 'Birthday' },
+                      { type: 'holiday' as const, icon: '🎆', label: 'Holiday' },
+                      { type: 'conference' as const, icon: '🏫', label: 'Conference' },
+                      { type: 'sticky' as const, icon: '📝', label: 'Note' },
+                      { type: 'fieldtrip' as const, icon: '🚌', label: 'Field Trip' },
+                      { type: 'pictureday' as const, icon: '📸', label: 'Picture Day' },
+                    ].map(chip => (
+                      <button
+                        key={chip.label}
+                        onClick={() => handleDrop(selectedDayEvents.date, chip.type, chip.type === 'fieldtrip' || chip.type === 'pictureday' ? { icon: chip.icon, text: chip.label } : {})}
+                        className="flex items-center gap-2 px-4 py-2.5 bg-white border-2 border-slate-200 hover:border-blue-300 hover:bg-blue-50 rounded-full text-base font-black text-slate-700 min-h-[48px] active:scale-95 transition-all"
+                      >
+                        <span className="text-xl leading-none">{chip.icon}</span>{chip.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </motion.div>
             </div>
@@ -489,7 +756,7 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                       className="flex flex-col items-center gap-2 p-4 rounded-2xl bg-orange-50 hover:bg-orange-100 border-2 border-transparent hover:border-orange-200 transition-all group"
                     >
                       <span className="text-4xl group-hover:scale-110 transition-transform">{h.icon}</span>
-                      <span className="text-[11px] font-black uppercase tracking-tighter text-orange-600 text-center leading-tight">{h.label}</span>
+                      <span className="text-sm font-black uppercase tracking-tight text-slate-900 text-center leading-tight">{h.label}</span>
                     </button>
                   ))}
                 </div>
@@ -611,6 +878,112 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
                     className="flex-1 py-4 rounded-2xl font-black text-white bg-slate-800 hover:bg-slate-900 shadow-xl transition-all"
                   >
                     Update
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Edit Event Modal — every agenda item's pencil button opens this */}
+        <AnimatePresence>
+          {editingEvent && (
+            <div className="fixed inset-0 z-[700] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setEditingEvent(null)}>
+              <motion.div
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                className="bg-white w-full max-w-sm rounded-[2.5rem] shadow-2xl p-8 border-8 border-blue-100"
+                onClick={e => e.stopPropagation()}
+              >
+                <h3 className="text-2xl font-black text-slate-800 mb-6 text-center">
+                  {editingEvent.event.type === 'birthday' ? 'Edit Birthday 🎂'
+                    : editingEvent.event.type === 'conference' ? 'Edit Conference 🏫'
+                    : editingEvent.event.type === 'weather' ? 'Edit Weather'
+                    : editingEvent.event.type === 'holiday' ? 'Edit Holiday 🎆'
+                    : 'Edit Event ✏️'}
+                </h3>
+
+                {(editingEvent.event.type === 'birthday' || editingEvent.event.type === 'conference') && (
+                  <div className="mb-2">
+                    <label className="block text-base font-black text-slate-500 uppercase tracking-widest mb-2">Student name</label>
+                    <input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') saveEditEvent(); }}
+                      placeholder="Student name"
+                      className="w-full px-6 py-4 bg-slate-50 border-4 border-slate-100 rounded-2xl font-black text-slate-800 text-xl focus:border-blue-400 focus:bg-white outline-none transition-all placeholder:text-slate-300"
+                      autoFocus
+                    />
+                  </div>
+                )}
+
+                {editingEvent.event.type === 'weather' && editPick && (
+                  <div className="grid grid-cols-3 gap-3 mb-2">
+                    {WEATHER_ICONS.map(w => (
+                      <button
+                        key={w.label}
+                        onClick={() => setEditPick({ icon: w.icon, text: w.label })}
+                        className={`flex flex-col items-center gap-1 p-4 rounded-2xl border-2 transition-all min-h-[64px] ${editPick.text === w.label ? 'bg-blue-50 border-blue-400 scale-105' : 'bg-slate-50 border-slate-100 hover:border-blue-200'}`}
+                      >
+                        <span className="text-4xl">{w.icon}</span>
+                        <span className="text-sm font-black text-slate-900">{w.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {editingEvent.event.type === 'holiday' && editPick && (
+                  <>
+                    <div className="grid grid-cols-3 gap-3 max-h-[260px] overflow-y-auto p-1 mb-4 custom-scrollbar">
+                      {HOLIDAYS.map(h => (
+                        <button
+                          key={h.label}
+                          onClick={() => { setEditPick({ icon: h.icon, text: h.label }); setEditName(h.label); }}
+                          className={`flex flex-col items-center gap-1 p-3 rounded-2xl border-2 transition-all min-h-[64px] ${editPick.text === h.label ? 'bg-orange-50 border-orange-400 scale-105' : 'bg-slate-50 border-slate-100 hover:border-orange-200'}`}
+                        >
+                          <span className="text-3xl">{h.icon}</span>
+                          <span className="text-xs font-black text-slate-900 text-center leading-tight">{h.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <label className="block text-base font-black text-slate-500 uppercase tracking-widest mb-2">Title</label>
+                    <input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') saveEditEvent(); }}
+                      placeholder="Holiday name"
+                      className="w-full px-6 py-4 bg-slate-50 border-4 border-slate-100 rounded-2xl font-black text-slate-800 text-xl focus:border-blue-400 focus:bg-white outline-none transition-all placeholder:text-slate-300"
+                    />
+                  </>
+                )}
+
+                {editingEvent.event.type !== 'birthday' && editingEvent.event.type !== 'conference' && editingEvent.event.type !== 'weather' && editingEvent.event.type !== 'holiday' && (
+                  <div className="mb-2">
+                    <label className="block text-base font-black text-slate-500 uppercase tracking-widest mb-2">Title</label>
+                    <input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') saveEditEvent(); }}
+                      placeholder="Event title"
+                      className="w-full px-6 py-4 bg-slate-50 border-4 border-slate-100 rounded-2xl font-black text-slate-800 text-xl focus:border-blue-400 focus:bg-white outline-none transition-all placeholder:text-slate-300"
+                      autoFocus
+                    />
+                  </div>
+                )}
+
+                <div className="flex gap-4 mt-6">
+                  <button
+                    onClick={() => setEditingEvent(null)}
+                    className="flex-1 py-4 rounded-2xl font-black text-slate-500 bg-slate-100 hover:bg-slate-200 transition-all min-h-[56px] text-lg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={saveEditEvent}
+                    className="flex-[1.5] py-4 rounded-2xl font-black text-white bg-blue-500 hover:bg-blue-600 shadow-xl transition-all min-h-[56px] text-lg"
+                  >
+                    Save 💾
                   </button>
                 </div>
               </motion.div>
@@ -885,6 +1258,16 @@ const CalendarOverlay: React.FC<CalendarOverlayProps> = ({
           )}
         </AnimatePresence>
       </motion.div>
+
+      {dragging && (
+        <div
+          className="fixed z-[1000] pointer-events-none flex flex-col items-center gap-1 p-3 rounded-2xl bg-white shadow-2xl border-2 border-blue-400 opacity-90"
+          style={{ left: dragging.x - dragging.offsetX, top: dragging.y - dragging.offsetY }}
+        >
+          <div className="text-4xl leading-none">{dragging.icon}</div>
+          <span className="text-base font-black uppercase tracking-wider text-slate-500">{dragging.label}</span>
+        </div>
+      )}
 
       <style>{`
         @keyframes bounce-gentle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }

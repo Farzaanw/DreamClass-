@@ -53,17 +53,22 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    setView(initialMode);
-  }, [initialMode]);
+    // Don't override the recovery screen with the login screen.
+    // (This was the second half of the auto-login bug: mounting Auth
+    // with initialMode='login' reset the view away from update-password.)
+    if (!isRecovering) {
+      setView(initialMode);
+    }
+  }, [initialMode, isRecovering]);
 
   useEffect(() => {
     if (isRecovering) {
       setView('update-password');
+      setError('');
+      setSuccess('');
+      setShowPassword(false);
     }
-    setError('');
-    setSuccess('');
-    setShowPassword(false);
-  }, [view, isRecovering]);
+  }, [isRecovering]);
 
   // Removed localStorage helpers as we are migrating to Supabase
 
@@ -247,10 +252,15 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
       if (error) {
         setError(error.message + ' ❌');
       } else {
-        setSuccess('Password updated successfully! Redirecting... 🎉');
-        setTimeout(() => {
+        setSuccess('Password updated! Please log in with your new password. 🎉');
+        // Sign out of the recovery session so the user must log in with
+        // the new password — and so their password manager can offer to
+        // save it on the login screen. onPasswordUpdated() sends them
+        // there; App.tsx sets the view back to login.
+        setTimeout(async () => {
+          await supabase.auth.signOut();
           if (onPasswordUpdated) onPasswordUpdated();
-        }, 3000);
+        }, 2000);
       }
     } catch (err: any) {
       setError('Failed to update password. Please try again! ❌');
@@ -311,6 +321,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
               <label className="text-xs font-bold text-gray-500 ml-4 uppercase tracking-wider">Email Address</label>
               <input
                 type="email"
+                name="email"
+                autoComplete="username"
                 placeholder="example@school.com"
                 className="w-full px-6 sm:px-8 py-3 sm:py-4 rounded-2xl sm:rounded-3xl border-4 border-blue-50 bg-blue-50/30 focus:border-blue-300 focus:bg-white focus:outline-none text-base sm:text-lg font-bold text-gray-700 transition-all shadow-inner"
                 value={email}
@@ -331,6 +343,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
               <div className="relative">
                 <input
                   type={showPassword ? "text" : "password"}
+                  name="password"
+                  autoComplete="current-password"
                   placeholder="••••••••"
                   className="w-full px-6 sm:px-8 py-3 sm:py-4 pr-12 sm:pr-16 rounded-2xl sm:rounded-3xl border-4 border-blue-50 bg-blue-50/30 focus:border-blue-300 focus:bg-white focus:outline-none text-base sm:text-lg font-bold text-gray-700 transition-all shadow-inner"
                   value={password}
@@ -361,6 +375,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
               <label className="text-xs font-bold text-gray-500 ml-4 uppercase tracking-wider">Username</label>
               <input
                 type="text"
+                name="username"
+                autoComplete="username"
                 placeholder="Teacher Name"
                 className="w-full px-6 sm:px-8 py-3 sm:py-4 rounded-2xl sm:rounded-3xl border-4 border-blue-50 bg-blue-50/30 focus:border-blue-300 focus:bg-white focus:outline-none text-base sm:text-lg font-bold text-gray-700 transition-all shadow-inner"
                 value={username}
@@ -371,6 +387,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
               <label className="text-[11px] sm:text-xs font-bold text-gray-500 ml-4 uppercase tracking-wider">Email Address</label>
               <input
                 type="email"
+                name="email"
+                autoComplete="email"
                 placeholder="example@school.com"
                 className="w-full px-6 sm:px-8 py-3 sm:py-4 rounded-2xl sm:rounded-3xl border-4 border-blue-50 bg-blue-50/30 focus:border-blue-300 focus:bg-white focus:outline-none text-base sm:text-lg font-bold text-gray-700 transition-all shadow-inner"
                 value={email}
@@ -382,6 +400,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
               <div className="relative">
                 <input
                   type={showPassword ? "text" : "password"}
+                  name="password"
+                  autoComplete="new-password"
                   placeholder="••••••••"
                   className="w-full px-6 sm:px-8 py-3 sm:py-4 pr-12 sm:pr-16 rounded-2xl sm:rounded-3xl border-4 border-blue-50 bg-blue-50/30 focus:border-blue-300 focus:bg-white focus:outline-none text-base sm:text-lg font-bold text-gray-700 transition-all shadow-inner"
                   value={password}
@@ -412,6 +432,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
               <label className="text-xs font-bold text-gray-500 ml-4 uppercase tracking-wider">Your Email</label>
               <input
                 type="email"
+                name="email"
+                autoComplete="email"
                 placeholder="example@school.com"
                 className="w-full px-6 sm:px-8 py-3 sm:py-4 rounded-2xl sm:rounded-3xl border-4 border-blue-50 bg-blue-50/30 focus:border-blue-300 focus:bg-white focus:outline-none text-base sm:text-lg font-bold text-gray-700 transition-all shadow-inner"
                 value={email}
@@ -441,6 +463,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
               <div className="relative">
                 <input
                   type={showPassword ? "text" : "password"}
+                  name="new-password"
+                  autoComplete="new-password"
                   placeholder="••••••••"
                   className="w-full px-6 sm:px-8 py-3 sm:py-4 pr-12 sm:pr-16 rounded-2xl sm:rounded-3xl border-4 border-blue-50 bg-blue-50/30 focus:border-blue-300 focus:bg-white focus:outline-none text-base sm:text-lg font-bold text-gray-700 transition-all shadow-inner"
                   value={password}
@@ -460,6 +484,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
               <label className="text-xs font-bold text-gray-500 ml-4 uppercase tracking-wider">Confirm New Password</label>
               <input
                 type={showPassword ? "text" : "password"}
+                name="confirm-password"
+                autoComplete="new-password"
                 placeholder="••••••••"
                 className="w-full px-6 sm:px-8 py-3 sm:py-4 rounded-2xl sm:rounded-3xl border-4 border-blue-50 bg-blue-50/30 focus:border-blue-300 focus:bg-white focus:outline-none text-base sm:text-lg font-bold text-gray-700 transition-all shadow-inner"
                 value={confirmPassword}
@@ -483,6 +509,9 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
               <label className="text-xs font-bold text-gray-500 ml-4 uppercase tracking-wider">6-Digit Code</label>
               <input
                 type="text"
+                name="reset-code"
+                autoComplete="one-time-code"
+                inputMode="numeric"
                 maxLength={6}
                 placeholder="123456"
                 className="w-full px-6 sm:px-8 py-3 sm:py-4 rounded-2xl sm:rounded-3xl border-4 border-blue-50 bg-blue-50/30 focus:border-blue-300 focus:bg-white focus:outline-none text-center text-xl sm:text-2xl font-black text-gray-700 transition-all shadow-inner tracking-widest"
@@ -494,6 +523,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
               <label className="text-xs font-bold text-gray-500 ml-4 uppercase tracking-wider">New Password</label>
               <input
                 type="password"
+                name="new-password"
+                autoComplete="new-password"
                 placeholder="••••••••"
                 className="w-full px-6 sm:px-8 py-3 sm:py-4 rounded-2xl sm:rounded-3xl border-4 border-blue-50 bg-blue-50/30 focus:border-blue-300 focus:bg-white focus:outline-none text-base sm:text-lg font-bold text-gray-700 transition-all shadow-inner"
                 value={password}
@@ -504,6 +535,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, initialMode = 'login', isRecoverin
               <label className="text-xs font-bold text-gray-500 ml-4 uppercase tracking-wider">Confirm New Password</label>
               <input
                 type="password"
+                name="confirm-password"
+                autoComplete="new-password"
                 placeholder="••••••••"
                 className="w-full px-6 sm:px-8 py-3 sm:py-4 rounded-2xl sm:rounded-3xl border-4 border-blue-50 bg-blue-50/30 focus:border-blue-300 focus:bg-white focus:outline-none text-base sm:text-lg font-bold text-gray-700 transition-all shadow-inner"
                 value={confirmPassword}
