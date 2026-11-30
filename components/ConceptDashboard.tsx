@@ -3849,13 +3849,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                         <span className={`block pointer-events-none ${item.type === 'text' ? 'text-7xl font-black text-slate-900' : 'text-9xl'}`}>{item.content}</span>
                       )}
                       {activeTool === 'select' && selectedItemId === item.id && (
-                        <><button
-                          onPointerDown={(e) => { e.stopPropagation(); playTrashBloop(); removeItem(item.id); }}
-                          className="absolute -top-3 -right-3 w-12 h-12 min-w-[48px] min-h-[48px] bg-rose-500 text-white rounded-full flex items-center justify-center shadow-xl font-black text-2xl border-4 border-white z-[100] cursor-pointer hover:scale-110 transition-transform"
-                        >
-                          🗑️
-                        </button>
-                          <div className="absolute -bottom-3 -right-3 w-10 h-10 min-w-[40px] min-h-[40px] bg-blue-500 rounded-full border-4 border-white shadow-xl cursor-nwse-resize" onPointerDown={(e) => handleResizeMouseDown(e, item)} /></>
+                        <div className="absolute -bottom-3 -right-3 w-10 h-10 min-w-[40px] min-h-[40px] bg-blue-500 rounded-full border-4 border-white shadow-xl cursor-nwse-resize" onPointerDown={(e) => handleResizeMouseDown(e, item)} />
                       )}
                     </div>
                   </div>
@@ -3877,18 +3871,6 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                       className={`w-full h-full border-2 border-dashed border-blue-400 rounded-2xl transition-all bg-blue-50/20 ${selectedGroupId === group.id ? 'ring-4 ring-blue-400/40' : ''}`}
                       onPointerDown={(e) => handleGroupMouseDown(e, group)}
                     >
-                      <button
-                        onPointerDown={e => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          playTrashBloop();
-                          deleteGroup(group.id);
-                        }}
-                        className="absolute -top-3 -right-3 w-11 h-11 min-w-[44px] min-h-[44px] bg-rose-500 text-white rounded-full flex items-center justify-center shadow-xl font-black text-xl border-4 border-white z-20 hover:scale-110 transition-transform"
-                        title="Delete Group"
-                      >
-                        🗑️
-                      </button>
                       <div
                         className="absolute -bottom-3 -left-3 w-6 h-6 bg-blue-500 rounded-full border-4 border-white shadow-xl cursor-sw-resize z-20 hover:scale-110 transition-transform"
                         onPointerDown={(e) => handleGroupResizeMouseDown(e, group)}
@@ -3994,6 +3976,26 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
               >
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" strokeDasharray="4 4" /><path d="M14 10l6-6m0 0v5m0-5h-5" strokeDasharray="none" /></svg>
                 <span className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 opacity-0 group-hover/groupselect:opacity-100 transition-opacity pointer-events-none z-[90]"><span className="bg-slate-800 text-white px-3 py-1.5 rounded-xl font-black text-xs uppercase tracking-widest shadow-xl border-2 border-white whitespace-nowrap">Group Select</span></span>
+              </button>
+              {/* Delete selected item/group — lives in the toolbar so no
+                  trash bubble ever covers an item's text. Enabled only
+                  while something is selected. */}
+              <button
+                onClick={() => {
+                  if (selectedItemId) {
+                    playTrashBloop();
+                    removeItem(selectedItemId);
+                  } else if (selectedGroupId) {
+                    playTrashBloop();
+                    deleteGroup(selectedGroupId);
+                  }
+                }}
+                disabled={!selectedItemId && !selectedGroupId}
+                className={`relative group/delete w-16 h-16 min-w-[64px] min-h-[64px] rounded-full flex items-center justify-center border-b-4 transition-all active:translate-y-0.5 active:border-b-0 ${selectedItemId || selectedGroupId ? 'bg-rose-500 text-white border-rose-700 hover:bg-rose-400 shadow-lg' : 'bg-slate-100 text-slate-300 border-slate-200 opacity-50 cursor-not-allowed'}`}
+                title="Delete selected"
+              >
+                <span className="text-3xl">🗑️</span>
+                <span className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 opacity-0 group-hover/delete:opacity-100 transition-opacity pointer-events-none z-[90]"><span className="bg-slate-800 text-white px-3 py-1.5 rounded-xl font-black text-xs uppercase tracking-widest shadow-xl border-2 border-white whitespace-nowrap">Delete selected</span></span>
               </button>
               {/* Clear Board Button - instantly clears the whiteboard (undoable) */}
               <button
