@@ -181,6 +181,9 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
   const [currentBoardId, setCurrentBoardId] = useState<string | null>(null);
   const [currentBoardName, setCurrentBoardName] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  // Bumped when a pen/marker/eraser stroke ends — drives the drawing
+  // auto-save below.
+  const [drawingVersion, setDrawingVersion] = useState(0);
   const [historyLimit, setHistoryLimit] = useState(20);
   const [globalSpinnerNames, setGlobalSpinnerNames] = useState<string[]>(design.spinnerNames || []);
 
@@ -209,6 +212,14 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
   useEffect(() => {
     onSaveDesignRef.current = onSaveDesign;
   }, [onSaveDesign]);
+  // Latest design + concept for async saves that fire seconds later
+  // (items may have changed while a timer was waiting).
+  const designRef = useRef(design);
+  const conceptRef = useRef(concept);
+  useEffect(() => {
+    designRef.current = design;
+    conceptRef.current = concept;
+  });
 
   const buildBoardSnapshot = (opts?: { includeDrawing?: boolean }): Whiteboard => {
     const includeDrawing = !!opts?.includeDrawing;
@@ -1012,9 +1023,13 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
       setActiveTool('select');
       return;
     }
-    if (isDrawingRef.current && contextRef.current) contextRef.current.closePath();
+    const wasDrawing = isDrawingRef.current;
+    if (wasDrawing && contextRef.current) contextRef.current.closePath();
     isPanningRef.current = false;
     isDrawingRef.current = false;
+    // A finished stroke means the drawing changed — arm the drawing
+    // auto-save (5s after the last stroke).
+    if (wasDrawing) setDrawingVersion(v => v + 1);
     commitViewportState();
   };
 
@@ -1783,19 +1798,25 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
 
         const newBoard = buildBoardSnapshot({ includeDrawing: false });
 
-        const existingWhiteboards = design.whiteboards || [];
-        const updatedWhiteboards = existingWhiteboards.some(b => b.id === newBoard.id)
-          ? existingWhiteboards.map(b => b.id === newBoard.id ? newBoard : b)
-          : [...existingWhiteboards, newBoard];
-
         // Lightweight change detection (avoids deep stringifying huge drawing payloads)
         const currentSavedBoard = design.conceptBoards?.[concept.id];
         const hasChanged = buildBoardSignature(currentSavedBoard) !== buildBoardSignature(newBoard);
 
         if (hasChanged) {
+          // Auto-save keeps the LIVE board safe (conceptBoards) only.
+          // It no longer files anything in History (whiteboards): that
+          // is what Save is for. Before this, every board showed up
+          // twice in History — once as the auto-saved 'Lesson ...'
+          // entry and once as the named save. Also drops a stale auto
+          // entry left over from before this change (only for boards
+          // that were never named — a named board is never touched).
+          const autoId = `auto-${concept.id}`;
+          const whiteboards = currentBoardId
+            ? design.whiteboards || []
+            : (design.whiteboards || []).filter(b => b.id !== autoId);
           onSaveDesignRef.current({
             ...design,
-            whiteboards: updatedWhiteboards,
+            whiteboards,
             conceptBoards: { ...(design.conceptBoards || {}), [concept.id]: newBoard }
           });
         }
@@ -1803,6 +1824,59 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
       return () => clearTimeout(timer);
     }
   }, [items, boardBg, boardBgColor, viewport, customIcons, hiddenDrawerItems, customDrawerLabels, currentBoardId, currentBoardName, concept.id, mode, design]);
+
+  // Auto-save DRAWINGS too. The auto-save above covers items and
+  // basic state only — new pen strokes were lost on reload unless the
+  // teacher hit Save. A finished stroke arms this; 5s after the last
+  // stroke the canvas is captured (transparent PNG, same as manual
+  // Save) and uploaded fire-and-forget, updating only the live board
+  // state — never History. Skipped if the PNG is over 2MB, same guard
+  // as manual Save.
+  useEffect(() => {
+    if (drawingVersion === 0) return;
+    const strokeConceptId = concept.id;
+    const timer = setTimeout(() => {
+      (async () => {
+        // The teacher may have switched subjects while waiting — the
+        // canvas now belongs to another board, so don't save it here.
+        if (conceptRef.current.id !== strokeConceptId) return;
+        if (!canvasRef.current) return;
+        try {
+          const { data: { user } } = await supabase.auth.getUser();
+          if (!user) return;
+          const blob: Blob | null = await new Promise((resolve) => {
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = canvasRef.current!.width;
+            tempCanvas.height = canvasRef.current!.height;
+            const tCtx = tempCanvas.getContext('2d');
+            if (!tCtx) return resolve(null);
+            tCtx.drawImage(canvasRef.current!, 0, 0);
+            tempCanvas.toBlob((b) => resolve(b), 'image/png');
+          });
+          if (!blob || blob.size > 2 * 1024 * 1024) return;
+          const boardId = currentBoardId || `auto-${strokeConceptId}`;
+          const drawingStoragePath = buildWhiteboardSnapshotPath(user.id, subjectId, boardId);
+          await uploadFileToStorage(STORAGE_BUCKETS.whiteboards, drawingStoragePath, blob, 'image/png');
+          const drawingSignedUrl = await createSignedUrl(STORAGE_BUCKETS.whiteboards, drawingStoragePath);
+          // Merge into the LATEST design, not this closure's copy:
+          // items may have changed during the 5s wait.
+          const latest = designRef.current;
+          const base = latest.conceptBoards?.[strokeConceptId] || buildBoardSnapshot({ includeDrawing: false });
+          onSaveDesignRef.current({
+            ...latest,
+            conceptBoards: {
+              ...(latest.conceptBoards || {}),
+              [strokeConceptId]: { ...base, drawingStoragePath, drawingSignedUrl, drawingData: undefined, timestamp: Date.now() },
+            },
+          });
+        } catch (err) {
+          console.error('Background drawing auto-save failed (non-blocking):', err);
+        }
+      })();
+    }, 5000);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawingVersion]);
 
   const executeSaveBoard = async (boardId: string, boardName: string, onSuccess?: () => void) => {
     setSaveStatus('saving');
@@ -1931,7 +2005,11 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
     const finalName = namingModalInput.trim() || `Lesson ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     // Reuse the board's id when it already has one — minting a new id
     // here would file a duplicate copy in History on every rename.
-    const boardId = currentBoardId || Math.random().toString(36).substr(2, 9);
+    // Except an `auto-<subject>` id: that is the throwaway id of a board
+    // that was only ever auto-saved, so a named save gets a real id.
+    const boardId = (currentBoardId && !currentBoardId.startsWith('auto-'))
+      ? currentBoardId
+      : Math.random().toString(36).substr(2, 9);
     const cb = pendingSaveSuccessCallback;
     setCurrentBoardId(boardId);
     setCurrentBoardName(finalName);
@@ -1997,6 +2075,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
     };
 
     if (saveFirst) {
+      setIsNewBoardModalOpen(false);
       handleSaveBoard(clearAction);
     } else {
       clearAction();
