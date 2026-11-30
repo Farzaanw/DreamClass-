@@ -169,3 +169,13 @@ export const playSpooky = () => {
     tone(ac, { freq: 311, at: 1.0, dur: 0.9, type: 'sine', vol: 0.12 });
   } catch { /* ignore */ }
 };
+
+/** Soft, friendly UI click — a quiet two-note pop for buttons. */
+export const playSoftClick = () => {
+  const ac = getCtx();
+  if (!ac) return;
+  try {
+    tone(ac, { freq: 660, dur: 0.07, type: 'sine', vol: 0.08 });
+    tone(ac, { freq: 880, at: 0.05, dur: 0.09, type: 'sine', vol: 0.06 });
+  } catch { /* ignore */ }
+};

@@ -5,6 +5,7 @@ import { ChevronUp, ChevronDown, Eraser } from 'lucide-react';
 import { STICKERS, VC_WORDS, CV_WORDS, REGULAR_SIGHT_WORDS, IRREGULAR_SIGHT_WORDS, CONSONANT_DIGRAPHS, VOWEL_DIGRAPHS } from '../constants';
 import { supabase } from '../lib/supabase';
 import { STORAGE_BUCKETS, buildWhiteboardSnapshotPath, createSignedUrl, uploadFileToStorage } from '../lib/storage';
+import { playSoftClick } from '../lib/festiveSounds';
 
 interface ConceptDashboardProps {
   concept: Concept;
@@ -186,7 +187,6 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
   const [isNamingModalOpen, setIsNamingModalOpen] = useState(false);
   const [namingModalInput, setNamingModalInput] = useState("");
   const [pendingSaveSuccessCallback, setPendingSaveSuccessCallback] = useState<(() => void) | null>(null);
-  const [showSaveGlow, setShowSaveGlow] = useState(false);
   const [isNewBoardModalOpen, setIsNewBoardModalOpen] = useState(false);
   const namingInputRef = useRef<HTMLInputElement>(null);
 
@@ -456,13 +456,14 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
   }, []);
 
   const [spinnerInputs, setSpinnerInputs] = useState<Record<string, string>>({});
-  // Board is 3000x3000 world units (was 2000) — 50% more room each way.
+  // Board is 4000x3000 world units — wider than tall, like a real
+  // classroom whiteboard. (Was 3000x3000, originally 2000x2000.)
   // Center the whiteboard within the main content area (accounting for sidebar and bottom bar)
   const getCenter = () => {
     const boardEl = mainContentRef.current?.querySelector<HTMLElement>('.wb-board');
     const w = boardEl?.clientWidth || mainContentRef.current?.clientWidth || window.innerWidth;
     const h = boardEl?.clientHeight || mainContentRef.current?.clientHeight || window.innerHeight;
-    return { x: w / 2 - 1500, y: h / 2 - 1500, zoom: 1 };
+    return { x: w / 2 - 2000, y: h / 2 - 1500, zoom: 1 };
   };
   const getBoardViewCenter = () => {
     const boardEl = mainContentRef.current?.querySelector<HTMLElement>('.wb-board');
@@ -542,6 +543,17 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
   const contextRef = useRef<CanvasRenderingContext2D | null>(null);
   const isDrawingRef = useRef(false);
 
+  // One soft click sound for every button on the whiteboard — Save,
+  // tools, sidebar, modals — via a single delegated listener, so no
+  // button needs its own wiring. Only lives while the board is open.
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest('button')) playSoftClick();
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, []);
+
   useEffect(() => {
     setShowTransition(true);
     const timer = setTimeout(() => setShowTransition(false), 1500);
@@ -551,11 +563,12 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
   useEffect(() => {
     if (canvasRef.current) {
       const canvas = canvasRef.current;
-      // 3000x3000 (9MP) — bigger than the old 2000x2000 (4MP) for more room,
+      // 4000x3000 (12MP) — wider than tall for more horizontal room,
       // still far below the original 7000x7000 (49MP) that caused lag.
-      const CANVAS_SIZE = 3000;
-      if (canvas.width !== CANVAS_SIZE) canvas.width = CANVAS_SIZE;
-      if (canvas.height !== CANVAS_SIZE) canvas.height = CANVAS_SIZE;
+      const CANVAS_WIDTH = 4000;
+      const CANVAS_HEIGHT = 3000;
+      if (canvas.width !== CANVAS_WIDTH) canvas.width = CANVAS_WIDTH;
+      if (canvas.height !== CANVAS_HEIGHT) canvas.height = CANVAS_HEIGHT;
       // willReadFrequently: false = "we draw, we don't read pixels"
       // This works on ALL systems (GPU or CPU software rendering).
       // The old value 'true' forced an expensive CPU-side copy that was never used.
@@ -1849,14 +1862,13 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
       conceptBoards: { ...(design.conceptBoards || {}), [concept.id]: newBoard }
     });
 
-    setSaveStatus('saved');
-    setShowSaveGlow(true);
-    setTimeout(() => setShowSaveGlow(false), 450);
+    // No flash, no 'Saved!' — the naming popup already confirmed it,
+    // and History shows the result.
+    setSaveStatus('idle');
 
     if (onSuccess) {
       onSuccess();
     }
-    setTimeout(() => setSaveStatus('idle'), 2000);
 
     // OPTIMIZATION: Fire-and-forget the Supabase upload (does NOT block UI)
     (async () => {
@@ -1901,17 +1913,34 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
   };
 
   const handleSaveBoard = (onSuccess?: () => void) => {
-    // If we have a current board, skip naming and just overwrite (for preparation flow)
-    if (currentBoardId) {
-      executeSaveBoard(currentBoardId, currentBoardName || "Prepared Lesson", onSuccess);
-      return true;
-    }
-
-    setNamingModalInput(`Lesson ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+    // Save is now just "name it & file it in History": auto-save
+    // already keeps the content safe, so this always asks for a name
+    // first instead of silently overwriting. The naming popup files
+    // the board under that name in the History library.
+    setNamingModalInput(currentBoardName || `Lesson ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
     setPendingSaveSuccessCallback(() => onSuccess);
     setIsNamingModalOpen(true);
     setTimeout(() => namingInputRef.current?.focus(), 200);
     return false;
+  };
+
+  const confirmNaming = () => {
+    const finalName = namingModalInput.trim() || `Lesson ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    // Reuse the board's id when it already has one — minting a new id
+    // here would file a duplicate copy in History on every rename.
+    const boardId = currentBoardId || Math.random().toString(36).substr(2, 9);
+    const cb = pendingSaveSuccessCallback;
+    setCurrentBoardId(boardId);
+    setCurrentBoardName(finalName);
+    setIsNamingModalOpen(false);
+    setPendingSaveSuccessCallback(null);
+    executeSaveBoard(boardId, finalName, cb || undefined);
+    // A plain Save (no follow-up action) shows the result: open
+    // History so the teacher sees the named board appear at the top.
+    if (!cb) {
+      setActiveCategoryId('HISTORY');
+      setDrawerOpen(true);
+    }
   };
 
   const handleClearEverything = () => {
@@ -2906,14 +2935,11 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                   setShowSaveArrow(false);
                   handleSaveBoard();
                 }}
-                className={`relative px-8 py-3 rounded-xl font-black text-xlcl ed border-b-4 transition-all shadow-lg flex items-center gap-2 group/save ${saveStatus === 'saved' ? 'bg-green-500 text-white border-green-700' :
-                  saveStatus === 'saving' ? 'bg-green-400 text-white border-green-600 cursor-wait' :
-                    'bg-green-600 text-white border-green-800 hover:bg-green-500 active:translate-y-1 active:border-b-0'
-                  } ${showSaveArrow ? 'ring-4 ring-green-300/70 shadow-[0_0_30px_rgba(34,197,94,0.75)] animate-pulse' : ''}`}
+                className={`relative px-8 py-3 rounded-xl font-black text-xl border-b-4 transition-all shadow-lg flex items-center gap-2 group/save ${saveStatus === 'saving' ? 'bg-green-400 text-white border-green-600 cursor-wait' : 'bg-green-600 text-white border-green-800 hover:bg-green-500 active:translate-y-1 active:border-b-0'} ${showSaveArrow ? 'ring-4 ring-green-300/70 shadow-[0_0_30px_rgba(34,197,94,0.75)] animate-pulse' : ''}`}
                 disabled={saveStatus === 'saving'}
               >
-                <span className="text-lg">{saveStatus === 'saved' ? '✅' : '💾'}</span>
-                {saveStatus === 'saved' ? 'Saved!' : saveStatus === 'saving' ? 'Saving...' : 'Save'}
+                <span className="text-lg">💾</span>
+                {saveStatus === 'saving' ? 'Saving...' : 'Save'}
                 <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 opacity-0 group-hover/save:opacity-100 transition-opacity pointer-events-none">
                   <div className="bg-emerald-600 text-white px-3 py-1.5 rounded-xl font-black text-[10px] uppercase tracking-widest shadow-xl border-2 border-white whitespace-nowrap">
                     Save board
@@ -2931,13 +2957,10 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
               </button>
               <button
                 onClick={handleSaveBoard}
-                className={`px-8 py-3 rounded-lg font-black text-xl border-b-2 transition-all shadow-md flex items-center gap-2 ${saveStatus === 'saved' ? 'bg-green-500 text-white border-green-700' :
-                  saveStatus === 'saving' ? 'bg-blue-400 text-white border-blue-600 cursor-wait' :
-                    'bg-blue-500 text-white border-blue-700 active:translate-y-1 active:border-b-0'
-                  }`}
+                className={`px-8 py-3 rounded-lg font-black text-xl border-b-2 transition-all shadow-md flex items-center gap-2 ${saveStatus === 'saving' ? 'bg-blue-400 text-white border-blue-600 cursor-wait' : 'bg-blue-500 text-white border-blue-700 active:translate-y-1 active:border-b-0'}`}
                 disabled={saveStatus === 'saving'}
               >
-                {saveStatus === 'saved' ? '✅ Saved!' : saveStatus === 'saving' ? '⏳ Saving...' : '💾 Save'}
+                {saveStatus === 'saving' ? 'Saving...' : '💾 Save'}
               </button>
               <div className="wb-board-paper-controls flex gap-2 ml-4 bg-slate-100 p-1.5 rounded-xl">
                 {(['plain', 'lined'] as const).map(b => (
@@ -2967,17 +2990,6 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
       </header>
 
       <div className="wb-stage flex-1 flex overflow-hidden relative">
-        <AnimatePresence>
-          {showSaveGlow && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 0.25 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.25, ease: 'easeOut' }}
-              className="absolute inset-0 z-[120] bg-green-400 pointer-events-none"
-            />
-          )}
-        </AnimatePresence>
         {/* ASSETS DRAWER (LEFT) */}
         <div className="wb-assets-rail absolute left-0 top-0 bottom-0 z-[70] w-28 bg-slate-50 border-r-2 border-slate-100 flex flex-col shadow-lg">
           {/* Fixed Add Button at Top (Teacher Mode) */}
@@ -3225,7 +3237,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
           >
             <div ref={boardPlaneRef} className="wb-board-plane absolute top-0 left-0 origin-top-left border-2 border-slate-400 shadow-lg rounded-sm overflow-visible" style={{
               transform: `translate(${viewportRef.current.x}px, ${viewportRef.current.y}px) scale(${viewportRef.current.zoom})`,
-              width: '3000px',
+              width: '4000px',
               height: '3000px',
               backgroundColor: boardBgColor,
               backgroundImage: boardBg === 'lined'
@@ -3280,14 +3292,6 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                         </div>
                       ) : item.type === 'shape' && item.content === 'clock' ? (
                         <div className="w-64 h-64 bg-white rounded-full border-8 border-slate-800 relative shadow-2xl flex items-center justify-center pointer-events-auto clock-container">
-                          {/* Remove Button */}
-                          <button
-                            onPointerDown={e => e.stopPropagation()}
-                            onClick={(e) => { e.stopPropagation(); removeItem(item.id); }}
-                            className="absolute -top-4 -right-4 w-11 h-11 min-w-[44px] min-h-[44px] bg-white rounded-full shadow-lg border-2 border-slate-100 flex items-center justify-center text-slate-400 hover:text-rose-500 transition-all z-50 text-lg"
-                          >
-                            ✕
-                          </button>
                           {/* Minute Ticks */}
                           {Array.from({ length: 60 }).map((_, i) => {
                             const angle = i * 6 * (Math.PI / 180);
@@ -3486,13 +3490,6 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                         <div className="bg-white p-8 rounded-[3rem] shadow-2xl border-8 border-blue-100 flex flex-col items-center gap-6 min-w-[280px] pointer-events-auto">
                           <div className="flex justify-between w-full items-center">
                             <div className="text-sm font-black text-slate-400 uppercase tracking-widest">Classroom Timer ⏱️</div>
-                            <button
-                              onPointerDown={e => e.stopPropagation()}
-                              onClick={(e) => { e.stopPropagation(); removeItem(item.id); }}
-                              className="w-11 h-11 min-w-[44px] min-h-[44px] bg-white rounded-full shadow border-2 border-slate-100 flex items-center justify-center text-slate-300 hover:text-rose-500 transition-colors text-lg"
-                            >
-                              ✕
-                            </button>
                           </div>
                           <div className={`text-7xl font-black tabular-nums transition-colors ${item.metadata?.timeLeft === 0 ? 'text-rose-500 animate-bounce-gentle' : 'text-slate-800'}`}>
                             {Math.floor((item.metadata?.timeLeft || 0) / 60)}:{String((item.metadata?.timeLeft || 0) % 60).padStart(2, '0')}
@@ -3544,13 +3541,6 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                         >
                           <div className="flex justify-between w-full items-center">
                             <div className="text-sm font-black text-slate-400 uppercase tracking-widest">Wheel Spinner 🎡</div>
-                            <button
-                              onPointerDown={e => e.stopPropagation()}
-                              onClick={(e) => { e.stopPropagation(); removeItem(item.id); }}
-                              className="w-11 h-11 min-w-[44px] min-h-[44px] bg-white rounded-full shadow border-2 border-slate-100 flex items-center justify-center text-slate-300 hover:text-rose-500 transition-colors text-lg"
-                            >
-                              ✕
-                            </button>
                           </div>
 
                           <div
@@ -4328,14 +4318,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                   value={namingModalInput}
                   onChange={(e) => setNamingModalInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      const finalName = namingModalInput.trim() || `Lesson ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-                      const newId = Math.random().toString(36).substr(2, 9);
-                      setCurrentBoardId(newId);
-                      setCurrentBoardName(finalName);
-                      setIsNamingModalOpen(false);
-                      executeSaveBoard(newId, finalName, pendingSaveSuccessCallback || undefined);
-                    }
+                    if (e.key === 'Enter') confirmNaming();
                   }}
                   className="w-full px-8 py-6 bg-slate-50 border-4 border-slate-100 rounded-[2rem] font-black text-slate-800 text-xl focus:border-blue-400 focus:bg-white outline-none transition-all placeholder:text-slate-300 shadow-inner group-hover/input:border-slate-200"
                   placeholder="Enter lesson name..."
@@ -4351,14 +4334,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                   Cancel
                 </button>
                 <button
-                  onClick={() => {
-                    const finalName = namingModalInput.trim() || `Lesson ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-                    const newId = Math.random().toString(36).substr(2, 9);
-                    setCurrentBoardId(newId);
-                    setCurrentBoardName(finalName);
-                    setIsNamingModalOpen(false);
-                    executeSaveBoard(newId, finalName, pendingSaveSuccessCallback || undefined);
-                  }}
+                  onClick={confirmNaming}
                   className="flex-[1.5] py-5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-3xl font-black uppercase tracking-widest hover:scale-[1.02] hover:shadow-2xl transition-all shadow-xl border-b-8 border-blue-900 active:translate-y-2 active:border-b-0"
                 >
                   Save Board 💾
