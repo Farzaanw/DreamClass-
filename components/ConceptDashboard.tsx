@@ -525,10 +525,10 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  const stickerBaseClass = "touch-none w-full aspect-square bg-white rounded-2xl shadow-sm border-2 border-slate-100 font-black text-slate-900 text-5xl flex items-center justify-center hover:scale-110 hover:border-blue-500 hover:ring-4 hover:ring-blue-400/30 hover:shadow-xl active:scale-95 active:ring-[6px] active:ring-blue-500/60 active:border-blue-600 active:bg-blue-50 active:shadow-[0_0_24px_rgba(59,130,246,0.45)] transition-all cursor-pointer overflow-hidden p-1.5 m-0.5";
+  const stickerBaseClass = "touch-none w-full aspect-square bg-white rounded-2xl shadow-sm border-2 border-slate-100 font-black text-slate-900 text-6xl flex items-center justify-center hover:scale-110 hover:border-blue-500 hover:ring-4 hover:ring-blue-400/30 hover:shadow-xl active:scale-95 active:ring-[6px] active:ring-blue-500/60 active:border-blue-600 active:bg-blue-50 active:shadow-[0_0_24px_rgba(59,130,246,0.45)] transition-all cursor-pointer overflow-hidden p-1.5 m-0.5";
   const letterBaseClass = stickerBaseClass.replace('text-5xl', 'text-4xl');
-  const wordBaseClass = "touch-none col-span-2 bg-white rounded-2xl shadow-sm border-2 border-slate-100 font-bold text-slate-800 text-lg py-5 px-2 flex items-center justify-center hover:scale-105 hover:border-blue-500 hover:ring-4 hover:ring-blue-400/30 hover:shadow-xl active:scale-95 active:ring-[6px] active:ring-blue-500/60 active:border-blue-600 active:bg-blue-50 active:shadow-[0_0_24px_rgba(59,130,246,0.45)] transition-all cursor-pointer text-center truncate min-h-[64px] leading-tight break-all";
-  const headerClass = "col-span-4 mt-8 mb-4 text-lg font-black uppercase text-slate-400 tracking-[0.2em] border-b-2 border-slate-50 pb-2 flex items-center gap-2";
+  const wordBaseClass = "touch-none col-span-2 bg-white rounded-2xl shadow-sm border-2 border-slate-100 font-bold text-slate-800 text-xl py-6 px-2 flex items-center justify-center hover:scale-105 hover:border-blue-500 hover:ring-4 hover:ring-blue-400/30 hover:shadow-xl active:scale-95 active:ring-[6px] active:ring-blue-500/60 active:border-blue-600 active:bg-blue-50 active:shadow-[0_0_24px_rgba(59,130,246,0.45)] transition-all cursor-pointer text-center truncate min-h-[72px] leading-tight break-all";
+  const headerClass = "col-span-3 mt-8 mb-4 text-lg font-black uppercase text-slate-400 tracking-[0.2em] border-b-2 border-slate-50 pb-2 flex items-center gap-2";
   const isPanningRef = useRef(false);
   const lastPanPos = useRef({ x: 0, y: 0 });
   const lastTouchDistance = useRef<number | null>(null);
@@ -582,7 +582,10 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
             const img = new Image();
             img.onload = () => {
               ctx.clearRect(0, 0, canvas.width, canvas.height);
-              ctx.drawImage(img, 0, 0);
+              // Scale to the full canvas: old 2000px snapshots must cover
+              // the whole 3000px sheet, or the paper colour only shows
+              // in the uncovered band.
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
             };
             img.src = drawingSrc;
           } else {
@@ -780,7 +783,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
       const drawingSrc = board.drawingSignedUrl || board.drawingData;
       if (drawingSrc) {
         const img = new Image();
-        img.onload = () => ctx.drawImage(img, 0, 0);
+        img.onload = () => ctx.drawImage(img, 0, 0, canvasRef.current!.width, canvasRef.current!.height);
         img.src = drawingSrc;
       }
     }
@@ -1207,7 +1210,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
     const hasDeleted = deletedItemsHistory.some(h => h.startsWith(`${categoryId}:`));
 
     return (
-      <div className="col-span-4 flex items-center gap-2 mb-4">
+      <div className="col-span-3 flex items-center gap-2 mb-4">
         <button
           onClick={() => addCustomLabel(categoryId)}
           className="flex-1 py-2 bg-blue-50 text-blue-600 rounded-xl font-black text-xs uppercase tracking-widest border-2 border-blue-100 hover:bg-blue-100 transition-all flex items-center justify-center gap-2"
@@ -1801,7 +1804,9 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
             tempCanvas.height = canvasRef.current!.height;
             const tCtx = tempCanvas.getContext('2d');
             if (tCtx) {
-              tCtx.fillStyle = '#ffffff';
+              // Bake the current paper colour in, not white, so a
+              // restored board keeps the colour the teacher picked.
+              tCtx.fillStyle = boardBgColor;
               tCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
               tCtx.drawImage(canvasRef.current!, 0, 0);
               drawingSnapshot = tempCanvas.toDataURL('image/jpeg', 0.35);
@@ -2641,13 +2646,13 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
 
     if (effectiveCategoryId === 'SONGS') {
       const filteredSongs = (userSongs || []).filter(s => s.assignedSubjectIds?.includes(subjectId));
-      if (filteredSongs.length === 0) return <div className="col-span-4 text-center py-12 text-slate-300 font-bold px-4">No songs in your library for this subject. 🎵</div>;
+      if (filteredSongs.length === 0) return <div className="col-span-3 text-center py-12 text-slate-300 font-bold px-4">No songs in your library for this subject. 🎵</div>;
 
       return (
         <>
           {renderDrawerControls(effectiveCategoryId)}
           {filteredSongs.map(s => (
-            <div key={s.id} className="col-span-4 flex items-center gap-3 p-3 bg-white border-2 border-slate-100 rounded-2xl hover:border-blue-200 transition-all shadow-sm group">
+            <div key={s.id} className="col-span-3 flex items-center gap-3 p-3 bg-white border-2 border-slate-100 rounded-2xl hover:border-blue-200 transition-all shadow-sm group">
               <button
                 onClick={() => handlePlaySong(s)}
                 className={`w-12 h-12 rounded-xl flex items-center justify-center text-2xl transition-all ${activeSong?.id === s.id && songPlaying ? 'bg-blue-500 text-white animate-pulse' : 'bg-slate-50 text-slate-400 group-hover:bg-blue-50 group-hover:text-blue-500'}`}
@@ -2679,11 +2684,11 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
         </>
       );
     }
-    if (effectiveCategoryId === 'GAMES') return <div className="col-span-4 text-center py-20 text-slate-300 font-bold px-4"><div className="text-6xl mb-4 opacity-50">🎮</div>Games Library coming soon! ✨</div>;
+    if (effectiveCategoryId === 'GAMES') return <div className="col-span-3 text-center py-20 text-slate-300 font-bold px-4"><div className="text-6xl mb-4 opacity-50">🎮</div>Games Library coming soon! ✨</div>;
 
     if (activeCategoryId === 'HISTORY') {
       const hist = (design.whiteboards || []).filter(b => b.conceptId === concept.id);
-      if (!hist.length) return <div className="col-span-4 text-center py-12 text-slate-300 font-bold px-4">No history yet. 🕰️</div>;
+      if (!hist.length) return <div className="col-span-3 text-center py-12 text-slate-300 font-bold px-4">No history yet. 🕰️</div>;
 
       const reversedHist = [...hist].reverse();
       const displayedHist = reversedHist.slice(0, historyLimit);
@@ -2697,7 +2702,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
       return (
         <>
           {displayedHist.map(b => (
-            <div key={b.id} className="col-span-4 relative mb-3 group">
+            <div key={b.id} className="col-span-3 relative mb-3 group">
               <button
                 onClick={() => restoreBoardState(b)}
                 className="w-full p-4 bg-white border-4 border-slate-100 rounded-3xl text-left hover:border-blue-400 shadow-sm transition-all flex flex-col gap-1 active:scale-95"
@@ -2741,7 +2746,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                   setEditingBoardId(b.id);
                   setEditingBoardName(b.name || '');
                 }}
-                className="absolute -top-2 left-2 w-11 h-11 min-w-[44px] min-h-[44px] bg-blue-500 text-white rounded-full flex items-center justify-center text-base font-black border-2 border-white shadow-md hover:scale-110 active:scale-90 transition-all z-10"
+                className="absolute -top-2 right-14 w-11 h-11 min-w-[44px] min-h-[44px] bg-blue-500 text-white rounded-full flex items-center justify-center text-base font-black border-2 border-white shadow-md hover:scale-110 active:scale-90 transition-all z-10"
                 title="Edit Name"
               >
                 ✏️
@@ -2763,7 +2768,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
           {hist.length > historyLimit && (
             <button
               onClick={() => setHistoryLimit(prev => prev + 20)}
-              className="col-span-4 py-3 mt-2 bg-blue-50 text-blue-600 font-black rounded-xl border border-blue-100 hover:bg-blue-100 transition-colors uppercase text-xs tracking-widest leading-none drop-shadow-sm active:scale-95"
+              className="col-span-3 py-3 mt-2 bg-blue-50 text-blue-600 font-black rounded-xl border border-blue-100 hover:bg-blue-100 transition-colors uppercase text-xs tracking-widest leading-none drop-shadow-sm active:scale-95"
             >
               Show More ({hist.length - historyLimit} left)
             </button>
@@ -3035,14 +3040,14 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
           </div>
         </div>
 
-        <div className={`wb-assets-drawer absolute left-28 top-0 bottom-0 z-[60] bg-white border-r-4 border-slate-100 shadow-2xl transition-transform duration-300 w-80 flex flex-col ${drawerOpen ? 'translate-x-0 wb-drawer-open' : '-translate-x-full'}`}>
+        <div className={`wb-assets-drawer absolute left-28 top-0 bottom-0 z-[60] bg-white border-r-4 border-slate-100 shadow-2xl transition-transform duration-300 w-96 flex flex-col ${drawerOpen ? 'translate-x-0 wb-drawer-open' : '-translate-x-full'}`}>
           <div className="px-6 py-4 border-b flex justify-between items-center bg-white sticky top-0 z-10">
             <h3 className="font-black text-slate-400 text-lg tracking-[0.2em] uppercase truncate">
               {categories.find(c => c.id === activeCategoryId)?.label || (activeCategoryId === 'SONGS' ? 'Songs' : 'Games')} Library
             </h3>
             <button onClick={() => setDrawerOpen(false)} className="text-slate-300 hover:text-rose-500 transition-colors">✕</button>
           </div>
-          <div className="wb-assets-drawer-content flex-1 overflow-y-auto p-8 grid grid-cols-4 gap-5 content-start custom-scrollbar">
+          <div className="wb-assets-drawer-content flex-1 overflow-y-auto p-6 grid grid-cols-3 gap-4 content-start custom-scrollbar">
             {renderCategoryContent()}
           </div>
           <button onClick={() => setDrawerOpen(!drawerOpen)} className="wb-drawer-toggle absolute left-full top-1/2 -translate-y-1/2 bg-white border-r-4 border-slate-100 p-4 rounded-r-3xl shadow-xl font-black text-xl hover:translate-x-1 transition-all flex items-center justify-center min-w-[56px] border-b-4 border-slate-200">
@@ -3215,6 +3220,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
             }}
             style={{
               touchAction: 'none',
+              backgroundColor: boardBgColor,
             }}
           >
             <div ref={boardPlaneRef} className="wb-board-plane absolute top-0 left-0 origin-top-left border-2 border-slate-400 shadow-lg rounded-sm overflow-visible" style={{
@@ -4266,10 +4272,7 @@ const ConceptDashboard: React.FC<ConceptDashboardProps> = ({
                 ✨
               </div>
               <div className="text-center">
-                <h2 className="text-2xl font-black text-slate-900 mb-2">Create New Board?</h2>
-                <p className="text-slate-500 font-bold text-lg tracking-tight px-4 leading-relaxed">
-                  Save this board to History first, or clear it and start fresh — your choice.
-                </p>
+                <h2 className="text-2xl font-black text-slate-900 mb-2">Start Fresh?</h2>
               </div>
 
               <div className="flex flex-col gap-4">
